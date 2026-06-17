@@ -1,0 +1,235 @@
+import { APPS_SCRIPT_URL, SHEET_ID } from '@/lib/constants'
+import type { Expense, SheetMutationPayload } from '@/types/expense'
+import { parseSheetDate } from '@/lib/utils'
+
+interface GvizCell {
+  v?: unknown
+  f?: string
+}
+
+interface GvizRow {
+  c: (GvizCell | null)[]
+}
+
+interface GvizCol {
+  id: string
+  label?: string
+  type?: string
+}
+
+interface GvizResponse {
+  table: {
+    cols: GvizCol[]
+    rows: GvizRow[]
+  }
+}
+
+interface SheetColumnMap {
+  tanggal: number
+  platform: number
+  kategori: number
+  keterangan: number
+  nominal: number
+  kategoriJajan?: number
+}
+
+function normalizeHeader(label: string): string {
+  return label.trim().toLowerCase()
+}
+
+function buildColumnMap(cols: GvizCol[]): SheetColumnMap {
+  const map: Partial<SheetColumnMap> = {}
+
+  cols.forEach((col, index) => {
+    const label = normalizeHeader(col.label ?? '')
+
+    if (label === 'tanggal') map.tanggal = index
+    if (label === 'platform') map.platform = index
+    if (label === 'kategori') map.kategori = index
+    if (label === 'keterangan') map.keterangan = index
+    if (label === 'kategori jajan') map.kategoriJajan = index
+    if (label.startsWith('nominal')) map.nominal = index
+  })
+
+  return {
+    tanggal: map.tanggal ?? 0,
+    platform: map.platform ?? 1,
+    kategori: map.kategori ?? 2,
+    keterangan: map.keterangan ?? 3,
+    nominal: map.nominal ?? 4,
+    kategoriJajan: map.kategoriJajan,
+  }
+}
+
+function getCellValue(cells: (GvizCell | null)[], index: number): unknown {
+  return cells[index]?.v
+}
+
+function parseNominal(value: unknown): number {
+  if (typeof value === 'number') return value
+  return Number(String(value ?? '').replace(/[^\d.-]/g, '')) || 0
+}
+
+function mapRowToExpense(
+  sheet: string,
+  rowIndex: number,
+  cells: (GvizCell | null)[],
+  columns: SheetColumnMap,
+): Expense | null {
+  const tanggal = parseSheetDate(getCellValue(cells, columns.tanggal))
+  const platform = String(getCellValue(cells, columns.platform) ?? '').trim()
+  const kategori = String(getCellValue(cells, columns.kategori) ?? '').trim()
+  const keterangan = String(getCellValue(cells, columns.keterangan) ?? '').trim()
+  const nominalRaw = getCellValue(cells, columns.nominal)
+  const kategoriJajan =
+    columns.kategoriJajan !== undefined
+      ? String(getCellValue(cells, columns.kategoriJajan) ?? '').trim() || undefined
+      : undefined
+
+  if (!tanggal && !platform && !kategori && !keterangan && !nominalRaw) {
+    return null
+  }
+
+  const nominal = parseNominal(nominalRaw)
+
+  if (!tanggal) return null
+
+  return {
+    id: `${sheet}-${rowIndex}`,
+    rowIndex,
+    tanggal,
+    platform,
+    kategori,
+    keterangan,
+    kategoriJajan,
+    nominal,
+  }
+}
+
+function parseGvizResponse(text: string): GvizResponse {
+  const json = text.replace(/^[\s\S]*?google\.visualization\.Query\.setResponse\(/, '').replace(/\);?\s*$/, '')
+  return JSON.parse(json) as GvizResponse
+}
+
+function mapApiExpense(raw: Record<string, unknown>): Expense {
+  return {
+    id: String(raw.id),
+    rowIndex: Number(raw.rowIndex),
+    tanggal: new Date(String(raw.tanggal)),
+    platform: String(raw.platform ?? ''),
+    kategori: String(raw.kategori ?? ''),
+    keterangan: String(raw.keterangan ?? ''),
+    kategoriJajan: raw.kategoriJajan ? String(raw.kategoriJajan) : undefined,
+    nominal: Number(raw.nominal ?? 0),
+  }
+}
+
+export async function fetchExpensesFromGviz(sheet: string): Promise<Expense[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheet)}`
+  const response = await fetch(url)
+
+  if (!response.ok) {
+    throw new Error(`Gagal memuat data dari Google Sheet (${response.status})`)
+  }
+
+  const text = await response.text()
+  const data = parseGvizResponse(text)
+  const columns = buildColumnMap(data.table.cols)
+
+  return data.table.rows
+    .map((row, index) => mapRowToExpense(sheet, index + 2, row.c, columns))
+    .filter((expense): expense is Expense => expense !== null)
+    .sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())
+}
+
+async function parseAppsScriptJson<T>(response: Response): Promise<T> {
+  const text = await response.text()
+
+  if (text.trimStart().startsWith('<!')) {
+    throw new Error(
+      'Apps Script mengembalikan HTML, bukan JSON. Pastikan VITE_APPS_SCRIPT_URL adalah URL deployment lengkap (…/exec) dan Web App sudah di-deploy dengan akses "Anyone".',
+    )
+  }
+
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new Error('Respons Apps Script bukan JSON yang valid.')
+  }
+}
+
+/** Baca data selalu via gviz (publik). Apps Script dipakai hanya untuk write. */
+export async function fetchExpenses(sheet: string): Promise<Expense[]> {
+  return fetchExpensesFromGviz(sheet)
+}
+
+export function isWriteEnabled(): boolean {
+  return Boolean(APPS_SCRIPT_URL)
+}
+
+export async function mutateExpense(payload: SheetMutationPayload): Promise<Expense | { rowIndex: number }> {
+  if (!APPS_SCRIPT_URL) {
+    throw new Error('Mode baca saja. Deploy Google Apps Script dan set VITE_APPS_SCRIPT_URL untuk menulis data.')
+  }
+
+  const response = await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      ...payload,
+      data: payload.data
+        ? {
+            ...payload.data,
+            tanggal: payload.data.tanggal.toISOString(),
+          }
+        : undefined,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Gagal menyimpan data (${response.status})`)
+  }
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: Record<string, unknown>
+    error?: string
+  }>(response)
+
+  if (!result.success || !result.data) {
+    throw new Error(result.error ?? 'Gagal menyimpan data')
+  }
+
+  if (payload.action === 'delete') {
+    return { rowIndex: Number(result.data.rowIndex) }
+  }
+
+  return mapApiExpense(result.data)
+}
+
+export function computeStats(expenses: Expense[]) {
+  const total = expenses.reduce((sum, item) => sum + item.nominal, 0)
+
+  const categoryMap = new Map<string, number>()
+  const platformMap = new Map<string, number>()
+
+  for (const expense of expenses) {
+    categoryMap.set(expense.kategori, (categoryMap.get(expense.kategori) ?? 0) + expense.nominal)
+    platformMap.set(expense.platform, (platformMap.get(expense.platform) ?? 0) + expense.nominal)
+  }
+
+  const byCategory = [...categoryMap.entries()]
+    .map(([kategori, amount]) => ({ kategori, total: amount }))
+    .sort((a, b) => b.total - a.total)
+
+  const byPlatform = [...platformMap.entries()]
+    .map(([platform, amount]) => ({ platform, total: amount }))
+    .sort((a, b) => b.total - a.total)
+
+  return {
+    total,
+    count: expenses.length,
+    byCategory,
+    byPlatform,
+  }
+}

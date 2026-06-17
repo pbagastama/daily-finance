@@ -1,0 +1,56 @@
+import { List, PieChart, Plus } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+interface MobileBottomNavProps {
+  activeTab: 'list' | 'summary'
+  onTabChange: (tab: 'list' | 'summary') => void
+  onAdd: () => void
+  addDisabled?: boolean
+}
+
+export function MobileBottomNav({
+  activeTab,
+  onTabChange,
+  onAdd,
+  addDisabled,
+}: MobileBottomNavProps) {
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-border/60 bg-background/95 backdrop-blur-xl md:hidden">
+      <div className="mx-auto flex max-w-lg items-stretch px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+        <button
+          type="button"
+          onClick={() => onTabChange('list')}
+          className={cn(
+            'flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors',
+            activeTab === 'list' ? 'text-primary' : 'text-muted-foreground',
+          )}
+        >
+          <List className="h-5 w-5" />
+          Daftar
+        </button>
+
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={addDisabled}
+          aria-label="Tambah pengeluaran"
+          className="mx-2 -mt-5 flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(135deg,hsl(220_70%_50%)_0%,hsl(200_100%_60%)_100%)] text-primary-foreground shadow-glow disabled:opacity-50"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onTabChange('summary')}
+          className={cn(
+            'flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors',
+            activeTab === 'summary' ? 'text-primary' : 'text-muted-foreground',
+          )}
+        >
+          <PieChart className="h-5 w-5" />
+          Ringkasan
+        </button>
+      </div>
+    </nav>
+  )
+}
