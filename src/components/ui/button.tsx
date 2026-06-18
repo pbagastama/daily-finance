@@ -9,9 +9,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:opacity-90 shadow-glow',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        outline: 'border border-border bg-transparent hover:bg-secondary',
-        ghost: 'hover:bg-secondary',
+        secondary: 'glass-button-secondary text-secondary-foreground',
+        outline: 'glass-button-outline text-foreground',
+        ghost: 'glass-button-ghost',
         destructive: 'bg-destructive text-destructive-foreground hover:opacity-90',
       },
       size: {

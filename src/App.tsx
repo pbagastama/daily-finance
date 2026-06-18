@@ -139,7 +139,7 @@ function FinanceDashboard() {
         </div>
 
         {!writeEnabled && (
-          <div className='rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 md:px-4 md:py-3 md:text-sm dark:text-amber-300'>
+          <div className='glass-alert-warning px-3 py-2.5 text-xs text-amber-700 md:px-4 md:py-3 md:text-sm dark:text-amber-300'>
             Mode baca saja. Deploy Apps Script & set{' '}
             <code>VITE_APPS_SCRIPT_URL</code> untuk menulis data.
           </div>
@@ -150,7 +150,7 @@ function FinanceDashboard() {
             Memuat data dari Google Sheets...
           </div>
         ) : isError ? (
-          <div className='rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive md:px-4 md:py-3 md:text-sm'>
+          <div className='glass-alert-error px-3 py-2.5 text-xs text-destructive md:px-4 md:py-3 md:text-sm'>
             {error instanceof Error ? error.message : 'Gagal memuat data'}
           </div>
         ) : (

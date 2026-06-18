@@ -98,8 +98,8 @@ export function GlassDatePicker({
           type="button"
           disabled={disabled}
           className={cn(
-            'flex h-10 w-full items-center justify-between rounded-lg border border-input bg-background/50 px-3 py-2 text-sm transition-all',
-            'hover:bg-background/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'glass-input flex h-10 w-full items-center justify-between px-3 py-2 text-sm transition-all',
+            'hover:bg-card/55 focus-visible:outline-none',
             open && 'border-primary/60 ring-2 ring-primary/30',
             disabled && 'cursor-not-allowed opacity-50',
             className,
@@ -110,14 +110,7 @@ export function GlassDatePicker({
         </button>
       </PopoverTrigger>
 
-      <PopoverContent
-        align="start"
-        className={cn(
-          'w-[min(100vw-2rem,18.5rem)] overflow-hidden rounded-2xl p-0',
-          'border border-white/10 bg-card/75 shadow-[0_16px_48px_rgba(0,0,0,0.35)] backdrop-blur-2xl',
-          'dark:border-white/10 dark:bg-card/60 dark:shadow-[0_16px_48px_rgba(0,0,0,0.55)]',
-        )}
-      >
+      <PopoverContent align="start" className="w-[min(100vw-2rem,18.5rem)] overflow-hidden rounded-2xl p-0">
         <div className="border-b border-white/10 px-3 py-3 dark:border-white/5">
           <div className="flex items-center justify-between gap-2">
             <NavButton
