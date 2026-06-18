@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ShimmerButton } from '@/components/magic-ui/shimmer-button'
+import { GlassDatePicker } from '@/components/magic-ui/glass-date-picker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -117,18 +118,12 @@ export function ExpenseFormDialog({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="tanggal">Tanggal</Label>
-            <Input
+            <GlassDatePicker
               id="tanggal"
-              type="date"
-              value={toInputValue(form.tanggal)}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  tanggal: new Date(`${event.target.value}T12:00:00`),
-                }))
-              }
-              required
+              value={form.tanggal}
+              onChange={(tanggal) => setForm((current) => ({ ...current, tanggal }))}
             />
+            <input type="hidden" name="tanggal" value={toInputValue(form.tanggal)} required />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
