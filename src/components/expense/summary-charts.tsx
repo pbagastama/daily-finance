@@ -34,6 +34,8 @@ export function SummaryCharts({ stats }: SummaryChartsProps) {
     'bg-cyan-500',
   ]
 
+  const hasKategoriJajan = stats.byKategoriJajan.length > 0
+
   return (
     <div className="grid gap-3 md:gap-4 lg:grid-cols-2">
       <Card>
@@ -77,6 +79,25 @@ export function SummaryCharts({ stats }: SummaryChartsProps) {
           )}
         </CardContent>
       </Card>
+
+      {hasKategoriJajan && (
+        <Card className="lg:col-span-2">
+          <CardHeader className="p-4 pb-2 md:p-6 md:pb-2">
+            <CardTitle className="text-base md:text-lg">Per Kategori Jajan</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 p-4 pt-0 md:space-y-4 md:p-6 md:pt-0">
+            {stats.byKategoriJajan.map((item, index) => (
+              <ProgressBar
+                key={item.kategoriJajan}
+                label={item.kategoriJajan}
+                amount={item.total}
+                total={stats.byKategoriJajan.reduce((sum, entry) => sum + entry.total, 0)}
+                colorClass={categoryColors[(index + 4) % categoryColors.length]}
+              />
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

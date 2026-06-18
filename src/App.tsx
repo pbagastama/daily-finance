@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ThemeProvider } from '@/hooks/use-theme'
 import { useExpenses } from '@/hooks/use-expenses'
-import { getDefaultSheetTab, type SheetTab } from '@/lib/constants'
+import { getDefaultSheetTab, sheetHasKategoriJajan, type SheetTab } from '@/lib/constants'
 import type { Expense, ExpenseInput } from '@/types/expense'
 
 const queryClient = new QueryClient()
@@ -45,6 +45,11 @@ function FinanceDashboard() {
   } = useExpenses(activeSheet)
 
   const filteredExpenses = useFilteredExpenses(expenses, filters)
+  const showKategoriJajanFilter = sheetHasKategoriJajan(activeSheet)
+
+  useEffect(() => {
+    setFilters((current) => ({ ...current, kategoriJajan: 'all' }))
+  }, [activeSheet, setFilters])
 
   async function handleSubmit(data: ExpenseInput) {
     try {
@@ -144,7 +149,11 @@ function FinanceDashboard() {
               </TabsList>
 
               <TabsContent value="list" className="mt-0 space-y-3 md:space-y-4">
-                <ExpenseFiltersBar filters={filters} onChange={setFilters} />
+                <ExpenseFiltersBar
+                  filters={filters}
+                  onChange={setFilters}
+                  showKategoriJajan={showKategoriJajanFilter}
+                />
                 <ExpenseList
                   expenses={filteredExpenses}
                   dateSort={filters.dateSort}
@@ -175,6 +184,7 @@ function FinanceDashboard() {
         open={formOpen}
         onOpenChange={setFormOpen}
         expense={editingExpense}
+        activeSheet={activeSheet}
         writeEnabled={writeEnabled}
         isSubmitting={isCreating || isUpdating}
         onSubmit={handleSubmit}

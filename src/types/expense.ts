@@ -28,11 +28,17 @@ export interface PlatformSummary {
   total: number
 }
 
+export interface KategoriJajanSummary {
+  kategoriJajan: string
+  total: number
+}
+
 export interface ExpenseStats {
   total: number
   count: number
   byCategory: CategorySummary[]
   byPlatform: PlatformSummary[]
+  byKategoriJajan: KategoriJajanSummary[]
 }
 
 export type SheetAction = 'create' | 'update' | 'delete'

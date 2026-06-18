@@ -51,6 +51,11 @@ function ExpenseItem({
           <Badge variant="secondary" className="max-w-[7rem] truncate px-2 py-0 text-[10px] md:text-xs">
             {expense.platform}
           </Badge>
+          {expense.kategoriJajan && (
+            <Badge variant="outline" className="max-w-[7rem] truncate px-2 py-0 text-[10px] md:text-xs">
+              {expense.kategoriJajan}
+            </Badge>
+          )}
           <Badge className="max-w-[9rem] truncate px-2 py-0 text-[10px] md:text-xs">
             {expense.kategori}
           </Badge>

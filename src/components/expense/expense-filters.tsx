@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CATEGORIES, PLATFORMS } from '@/lib/constants'
+import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
 export type DateSortOrder = 'desc' | 'asc'
@@ -18,17 +18,26 @@ export interface ExpenseFilters {
   search: string
   platform: string
   kategori: string
+  kategoriJajan: string
   dateSort: DateSortOrder
 }
 
 interface ExpenseFiltersBarProps {
   filters: ExpenseFilters
   onChange: (filters: ExpenseFilters) => void
+  showKategoriJajan?: boolean
 }
 
-export function ExpenseFiltersBar({ filters, onChange }: ExpenseFiltersBarProps) {
+export function ExpenseFiltersBar({
+  filters,
+  onChange,
+  showKategoriJajan = false,
+}: ExpenseFiltersBarProps) {
   const [showFilters, setShowFilters] = useState(false)
-  const hasActiveFilters = filters.platform !== 'all' || filters.kategori !== 'all'
+  const hasActiveFilters =
+    filters.platform !== 'all' ||
+    filters.kategori !== 'all' ||
+    (showKategoriJajan && filters.kategoriJajan !== 'all')
 
   return (
     <div className="space-y-2">
@@ -56,7 +65,8 @@ export function ExpenseFiltersBar({ filters, onChange }: ExpenseFiltersBarProps)
 
       <div
         className={cn(
-          'grid gap-2 md:grid-cols-3',
+          'grid gap-2',
+          showKategoriJajan ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3',
           showFilters ? 'grid' : 'hidden md:grid',
         )}
       >
@@ -116,6 +126,25 @@ export function ExpenseFiltersBar({ filters, onChange }: ExpenseFiltersBarProps)
             ))}
           </SelectContent>
         </Select>
+
+        {showKategoriJajan && (
+          <Select
+            value={filters.kategoriJajan}
+            onValueChange={(kategoriJajan) => onChange({ ...filters, kategoriJajan })}
+          >
+            <SelectTrigger className="h-10">
+              <SelectValue placeholder="Semua Kategori Jajan" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Kategori Jajan</SelectItem>
+              {KATEGORI_JAJAN.map((kategoriJajan) => (
+                <SelectItem key={kategoriJajan} value={kategoriJajan}>
+                  {kategoriJajan}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </div>
 
       {hasActiveFilters && (
@@ -124,7 +153,14 @@ export function ExpenseFiltersBar({ filters, onChange }: ExpenseFiltersBarProps)
           variant="ghost"
           size="sm"
           className="h-8 px-2 text-xs text-muted-foreground md:hidden"
-          onClick={() => onChange({ ...filters, platform: 'all', kategori: 'all' })}
+          onClick={() =>
+            onChange({
+              ...filters,
+              platform: 'all',
+              kategori: 'all',
+              kategoriJajan: 'all',
+            })
+          }
         >
           <X className="mr-1 h-3 w-3" />
           Reset filter
@@ -135,7 +171,13 @@ export function ExpenseFiltersBar({ filters, onChange }: ExpenseFiltersBarProps)
 }
 
 export function useFilteredExpenses<
-  T extends { keterangan: string; platform: string; kategori: string; tanggal: Date },
+  T extends {
+    keterangan: string
+    platform: string
+    kategori: string
+    kategoriJajan?: string
+    tanggal: Date
+  },
 >(expenses: T[], filters: ExpenseFilters) {
   return useMemo(() => {
     const filtered = expenses.filter((expense) => {
@@ -144,7 +186,9 @@ export function useFilteredExpenses<
         .includes(filters.search.trim().toLowerCase())
       const matchesPlatform = filters.platform === 'all' || expense.platform === filters.platform
       const matchesKategori = filters.kategori === 'all' || expense.kategori === filters.kategori
-      return matchesSearch && matchesPlatform && matchesKategori
+      const matchesKategoriJajan =
+        filters.kategoriJajan === 'all' || expense.kategoriJajan === filters.kategoriJajan
+      return matchesSearch && matchesPlatform && matchesKategori && matchesKategoriJajan
     })
 
     return [...filtered].sort((a, b) => {
@@ -159,6 +203,7 @@ export function useExpenseFiltersState() {
     search: '',
     platform: 'all',
     kategori: 'all',
+    kategoriJajan: 'all',
     dateSort: 'desc',
   })
 }

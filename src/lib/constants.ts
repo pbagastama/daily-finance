@@ -48,6 +48,15 @@ export const CATEGORIES = [
   'Events',
 ] as const
 
+/** Sheet Nov–Des 2025: Nominal di kolom E. Sheet Jan 2026+: Kategori Jajan di E, Nominal di F. */
+export const LEGACY_SHEET_TABS = ['November', 'Desember'] as const
+
+export const KATEGORI_JAJAN = ['Rumah', 'Mall', 'Kantor'] as const
+
+export function sheetHasKategoriJajan(sheet: Exclude<SheetTab, 'Summary'>): boolean {
+  return !(LEGACY_SHEET_TABS as readonly string[]).includes(sheet)
+}
+
 export function getDefaultSheetTab(): Exclude<SheetTab, 'Summary'> {
   const now = new Date()
   const month = now.getMonth()

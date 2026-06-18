@@ -12,6 +12,9 @@
 
 const SPREADSHEET_ID = '1IQ8Lk_9jafEvK6zJVyq1aFWoHM7e3xjzqIQxkZybW0Y'
 
+/** Nov–Des 2025: Nominal di kolom E. Jan 2026+: Kategori Jajan di E, Nominal di F. */
+const LEGACY_SHEETS = ['November', 'Desember']
+
 function doGet(e) {
   const sheetName = e.parameter.sheet || 'Juni 2026'
   const expenses = getExpenses_(sheetName)
@@ -38,31 +41,71 @@ function doPost(e) {
   }
 }
 
-function getColumnMap_(sheet) {
-  const lastCol = sheet.getLastColumn()
-  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
-  const map = {
+function isLegacySheet_(sheetName) {
+  return LEGACY_SHEETS.indexOf(sheetName) !== -1
+}
+
+function normalizeHeader_(header) {
+  return String(header || '')
+    .trim()
+    .toLowerCase()
+}
+
+function findHeaderRow_(sheet, lastCol) {
+  for (var row = 1; row <= 3; row++) {
+    var values = sheet.getRange(row, 1, 1, lastCol).getValues()[0]
+    for (var i = 0; i < values.length; i++) {
+      if (normalizeHeader_(values[i]) === 'tanggal') return row
+    }
+  }
+  return 1
+}
+
+function getColumnMap_(sheet, sheetName) {
+  var isLegacy = isLegacySheet_(sheetName)
+  var minCol = isLegacy ? 5 : 6
+  var lastCol = Math.max(sheet.getLastColumn(), minCol)
+  var headerRow = findHeaderRow_(sheet, lastCol)
+  var headers = sheet.getRange(headerRow, 1, 1, lastCol).getValues()[0]
+
+  var map = {
+    headerRow: headerRow,
     tanggal: 0,
     platform: 1,
     kategori: 2,
     keterangan: 3,
-    nominal: 4,
-    kategoriJajan: null,
+    nominal: isLegacy ? 4 : 5,
+    kategoriJajan: isLegacy ? null : 4,
     lastCol: lastCol,
   }
 
+  var foundNominal = false
+  var foundKategoriJajan = false
+
   headers.forEach(function (header, index) {
-    var label = String(header || '')
-      .trim()
-      .toLowerCase()
+    var label = normalizeHeader_(header)
 
     if (label === 'tanggal') map.tanggal = index
     if (label === 'platform') map.platform = index
     if (label === 'kategori') map.kategori = index
     if (label === 'keterangan') map.keterangan = index
-    if (label === 'kategori jajan') map.kategoriJajan = index
-    if (label.indexOf('nominal') === 0) map.nominal = index
+    if (label === 'kategori jajan') {
+      map.kategoriJajan = index
+      foundKategoriJajan = true
+    }
+    if (label.indexOf('nominal') !== -1) {
+      map.nominal = index
+      foundNominal = true
+    }
   })
+
+  if (!isLegacy) {
+    if (!foundKategoriJajan) map.kategoriJajan = 4
+    if (!foundNominal) map.nominal = 5
+  } else {
+    map.kategoriJajan = null
+    if (!foundNominal) map.nominal = 4
+  }
 
   return map
 }
@@ -72,10 +115,14 @@ function getExpenses_(sheetName) {
   if (!sheet) throw new Error('Sheet not found: ' + sheetName)
 
   const lastRow = sheet.getLastRow()
-  if (lastRow < 2) return []
+  const columns = getColumnMap_(sheet, sheetName)
+  const dataStartRow = columns.headerRow + 1
 
-  const columns = getColumnMap_(sheet)
-  const values = sheet.getRange(2, 1, lastRow - 1, columns.lastCol).getValues()
+  if (lastRow < dataStartRow) return []
+
+  const values = sheet
+    .getRange(dataStartRow, 1, lastRow - dataStartRow + 1, columns.lastCol)
+    .getValues()
   const expenses = []
 
   values.forEach(function (row, index) {
@@ -90,8 +137,8 @@ function getExpenses_(sheetName) {
     if (!tanggal && !platform && !kategori && !keterangan && !nominal) return
 
     expenses.push({
-      id: sheetName + '-' + (index + 2),
-      rowIndex: index + 2,
+      id: sheetName + '-' + (index + dataStartRow),
+      rowIndex: index + dataStartRow,
       tanggal: tanggal instanceof Date ? tanggal.toISOString() : String(tanggal),
       platform: String(platform || ''),
       kategori: String(kategori || ''),
@@ -112,11 +159,12 @@ function buildRowValues_(columns, data) {
   row[columns.platform] = data.platform
   row[columns.kategori] = data.kategori
   row[columns.keterangan] = data.keterangan
-  row[columns.nominal] = data.nominal
 
   if (columns.kategoriJajan !== null) {
     row[columns.kategoriJajan] = data.kategoriJajan || ''
   }
+
+  row[columns.nominal] = data.nominal
 
   return { date: date, row: row }
 }
@@ -125,7 +173,7 @@ function createExpense_(sheetName, data) {
   const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
   if (!sheet) throw new Error('Sheet not found: ' + sheetName)
 
-  const columns = getColumnMap_(sheet)
+  const columns = getColumnMap_(sheet, sheetName)
   const built = buildRowValues_(columns, data)
   sheet.appendRow(built.row)
 
@@ -146,7 +194,7 @@ function updateExpense_(sheetName, rowIndex, data) {
   const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
   if (!sheet) throw new Error('Sheet not found: ' + sheetName)
 
-  const columns = getColumnMap_(sheet)
+  const columns = getColumnMap_(sheet, sheetName)
   const built = buildRowValues_(columns, data)
   sheet.getRange(rowIndex, 1, 1, columns.lastCol).setValues([built.row])
 

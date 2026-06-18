@@ -19,13 +19,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CATEGORIES, PLATFORMS } from '@/lib/constants'
+import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS, sheetHasKategoriJajan, type SheetTab } from '@/lib/constants'
 import type { Expense, ExpenseInput } from '@/types/expense'
 
 interface ExpenseFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   expense?: Expense | null
+  activeSheet: Exclude<SheetTab, 'Summary'>
   writeEnabled: boolean
   isSubmitting: boolean
   onSubmit: (data: ExpenseInput) => Promise<void>
@@ -42,10 +43,13 @@ export function ExpenseFormDialog({
   open,
   onOpenChange,
   expense,
+  activeSheet,
   writeEnabled,
   isSubmitting,
   onSubmit,
 }: ExpenseFormDialogProps) {
+  const supportsKategoriJajan = sheetHasKategoriJajan(activeSheet)
+
   const [form, setForm] = useState<ExpenseInput>({
     tanggal: new Date(),
     platform: 'Gopay',
@@ -54,6 +58,8 @@ export function ExpenseFormDialog({
     nominal: 0,
   })
 
+  const showKategoriJajanField = supportsKategoriJajan && form.kategori === 'Makan & Jajan'
+
   useEffect(() => {
     if (expense) {
       setForm({
@@ -61,6 +67,7 @@ export function ExpenseFormDialog({
         platform: expense.platform,
         kategori: expense.kategori,
         keterangan: expense.keterangan,
+        kategoriJajan: expense.kategoriJajan,
         nominal: expense.nominal,
       })
     } else {
@@ -69,6 +76,7 @@ export function ExpenseFormDialog({
         platform: 'Gopay',
         kategori: 'Makan & Jajan',
         keterangan: '',
+        kategoriJajan: undefined,
         nominal: 0,
       })
     }
@@ -147,7 +155,13 @@ export function ExpenseFormDialog({
               <Label>Kategori</Label>
               <Select
                 value={form.kategori}
-                onValueChange={(kategori) => setForm((current) => ({ ...current, kategori }))}
+                onValueChange={(kategori) =>
+                  setForm((current) => ({
+                    ...current,
+                    kategori,
+                    kategoriJajan: kategori === 'Makan & Jajan' ? current.kategoriJajan : undefined,
+                  }))
+                }
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -175,6 +189,32 @@ export function ExpenseFormDialog({
               required
             />
           </div>
+
+          {showKategoriJajanField && (
+            <div className="space-y-2">
+              <Label>Kategori Jajan</Label>
+              <Select
+                value={form.kategoriJajan}
+                onValueChange={(kategoriJajan) =>
+                  setForm((current) => ({
+                    ...current,
+                    kategoriJajan,
+                  }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Pilih lokasi jajan (opsional)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {KATEGORI_JAJAN.map((kategoriJajan) => (
+                    <SelectItem key={kategoriJajan} value={kategoriJajan}>
+                      {kategoriJajan}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="nominal">Nominal (Rp)</Label>

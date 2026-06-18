@@ -226,10 +226,25 @@ export function computeStats(expenses: Expense[]) {
     .map(([platform, amount]) => ({ platform, total: amount }))
     .sort((a, b) => b.total - a.total)
 
+  const jajanMap = new Map<string, number>()
+
+  for (const expense of expenses) {
+    if (!expense.kategoriJajan) continue
+    jajanMap.set(
+      expense.kategoriJajan,
+      (jajanMap.get(expense.kategoriJajan) ?? 0) + expense.nominal,
+    )
+  }
+
+  const byKategoriJajan = [...jajanMap.entries()]
+    .map(([kategoriJajan, amount]) => ({ kategoriJajan, total: amount }))
+    .sort((a, b) => b.total - a.total)
+
   return {
     total,
     count: expenses.length,
     byCategory,
     byPlatform,
+    byKategoriJajan,
   }
 }
