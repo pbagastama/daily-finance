@@ -20,14 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS, sheetHasKategoriJajan, type SheetTab } from '@/lib/constants'
+import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS, sheetHasKategoriJajan } from '@/lib/constants'
 import type { Expense, ExpenseInput } from '@/types/expense'
 
 interface ExpenseFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   expense?: Expense | null
-  activeSheet: Exclude<SheetTab, 'Summary'>
+  activeSheet: string
   writeEnabled: boolean
   isSubmitting: boolean
   onSubmit: (data: ExpenseInput) => Promise<void>

@@ -1,4 +1,13 @@
-import { APPS_SCRIPT_URL, SHEET_ID } from '@/lib/constants'
+import {
+  APPS_SCRIPT_URL,
+  DEFAULT_SHEET_TABS,
+  formatSheetTabName,
+  loadStoredSheetTabs,
+  mergeSheetTabLists,
+  saveStoredSheetTabs,
+  SHEET_ID,
+  sortSheetTabs,
+} from '@/lib/constants'
 import type { Expense, SheetMutationPayload } from '@/types/expense'
 import { parseSheetDate } from '@/lib/utils'
 
@@ -165,6 +174,126 @@ export async function fetchExpenses(sheet: string): Promise<Expense[]> {
 
 export function isWriteEnabled(): boolean {
   return Boolean(APPS_SCRIPT_URL)
+}
+
+function isValidSheetTabList(data: unknown): data is string[] {
+  return (
+    Array.isArray(data) &&
+    data.length > 0 &&
+    data.every((item) => typeof item === 'string' && item.length > 0)
+  )
+}
+
+function generateSheetCandidates(): string[] {
+  const candidates = mergeSheetTabLists(
+    [...DEFAULT_SHEET_TABS],
+    loadStoredSheetTabs(),
+  )
+
+  const currentYear = new Date().getFullYear()
+  for (let year = 2025; year <= currentYear + 1; year++) {
+    for (let month = 0; month < 12; month++) {
+      candidates.push(formatSheetTabName(month, year))
+    }
+  }
+
+  return sortSheetTabs(candidates)
+}
+
+async function probeSheetExists(sheetName: string): Promise<boolean> {
+  try {
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`
+    const response = await fetch(url)
+    if (!response.ok) return false
+
+    const text = await response.text()
+    return text.includes('"cols"') && !text.includes('"status":"error"')
+  } catch {
+    return false
+  }
+}
+
+async function discoverSheetsViaGviz(): Promise<string[]> {
+  const candidates = generateSheetCandidates()
+  const checks = await Promise.all(
+    candidates.map(async (name) => ((await probeSheetExists(name)) ? name : null)),
+  )
+  return checks.filter((name): name is string => name !== null)
+}
+
+async function fetchSheetTabsFromAppsScript(): Promise<string[] | null> {
+  if (!APPS_SCRIPT_URL) return null
+
+  const url = `${APPS_SCRIPT_URL}?action=listSheets`
+  const response = await fetch(url)
+  if (!response.ok) return null
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: unknown
+    error?: string
+  }>(response)
+
+  if (!result.success || !isValidSheetTabList(result.data)) return null
+  return sortSheetTabs(result.data)
+}
+
+function resolveSheetTabs(...sources: Array<string[] | null | undefined>): string[] {
+  const merged = mergeSheetTabLists(
+    [...DEFAULT_SHEET_TABS],
+    loadStoredSheetTabs(),
+    ...sources.filter((source): source is string[] => Boolean(source?.length)),
+  )
+  saveStoredSheetTabs(merged)
+  return merged
+}
+
+export async function fetchSheetTabs(): Promise<string[]> {
+  try {
+    const apiTabs = await fetchSheetTabsFromAppsScript()
+    if (apiTabs) return resolveSheetTabs(apiTabs)
+
+    const gvizTabs = await discoverSheetsViaGviz()
+    return resolveSheetTabs(gvizTabs)
+  } catch {
+    const gvizTabs = await discoverSheetsViaGviz().catch(() => [])
+    return resolveSheetTabs(gvizTabs)
+  }
+}
+
+export async function createSheetTab(
+  sheetName: string,
+  templateSheet?: string,
+): Promise<{ sheetName: string }> {
+  if (!APPS_SCRIPT_URL) {
+    throw new Error('Mode baca saja. Deploy Google Apps Script dan set VITE_APPS_SCRIPT_URL untuk menulis data.')
+  }
+
+  const response = await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'createSheet',
+      sheet: sheetName,
+      templateSheet,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Gagal membuat sheet (${response.status})`)
+  }
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: { sheetName: string }
+    error?: string
+  }>(response)
+
+  if (!result.success || !result.data) {
+    throw new Error(result.error ?? 'Gagal membuat sheet')
+  }
+
+  return result.data
 }
 
 export async function mutateExpense(payload: SheetMutationPayload): Promise<Expense | { rowIndex: number }> {

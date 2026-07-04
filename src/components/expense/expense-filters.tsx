@@ -178,7 +178,7 @@ export function useFilteredExpenses<
     kategoriJajan?: string
     tanggal: Date
   },
->(expenses: T[], filters: ExpenseFilters) {
+>(expenses: T[], filters: ExpenseFilters): T[] {
   return useMemo(() => {
     const filtered = expenses.filter((expense) => {
       const matchesSearch = expense.keterangan

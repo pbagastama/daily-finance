@@ -16,6 +16,12 @@ const SPREADSHEET_ID = '1IQ8Lk_9jafEvK6zJVyq1aFWoHM7e3xjzqIQxkZybW0Y'
 const LEGACY_SHEETS = ['November', 'Desember']
 
 function doGet(e) {
+  const action = e.parameter.action
+
+  if (action === 'listSheets') {
+    return jsonResponse_({ success: true, data: listSheets_() })
+  }
+
   const sheetName = e.parameter.sheet || 'Juni 2026'
   const expenses = getExpenses_(sheetName)
   return jsonResponse_({ success: true, data: expenses })
@@ -33,6 +39,11 @@ function doPost(e) {
         return jsonResponse_({ success: true, data: updateExpense_(sheet, rowIndex, data) })
       case 'delete':
         return jsonResponse_({ success: true, data: deleteExpense_(sheet, rowIndex) })
+      case 'createSheet':
+        return jsonResponse_({
+          success: true,
+          data: createSheet_(sheet, payload.templateSheet),
+        })
       default:
         return jsonResponse_({ success: false, error: 'Unknown action' })
     }
@@ -216,6 +227,57 @@ function deleteExpense_(sheetName, rowIndex) {
 
   sheet.deleteRow(rowIndex)
   return { rowIndex: rowIndex }
+}
+
+function listSheets_() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID)
+  const sheets = ss.getSheets()
+  const names = []
+
+  for (var i = 0; i < sheets.length; i++) {
+    var name = sheets[i].getName()
+    if (name !== 'Summary') names.push(name)
+  }
+
+  return names
+}
+
+function createSheet_(sheetName, templateSheetName) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID)
+
+  if (ss.getSheetByName(sheetName)) {
+    throw new Error('Sheet sudah ada: ' + sheetName)
+  }
+
+  var template = templateSheetName ? ss.getSheetByName(templateSheetName) : null
+  if (!template) template = ss.getSheetByName('Juni 2026')
+  if (!template) {
+    var allSheets = ss.getSheets()
+    for (var i = 0; i < allSheets.length; i++) {
+      if (allSheets[i].getName() !== 'Summary') {
+        template = allSheets[i]
+        break
+      }
+    }
+  }
+  if (!template) throw new Error('Template sheet tidak ditemukan')
+
+  var newSheet = template.copyTo(ss)
+  newSheet.setName(sheetName)
+
+  var columns = getColumnMap_(newSheet, sheetName)
+  var lastRow = newSheet.getLastRow()
+  if (lastRow > columns.headerRow) {
+    newSheet.deleteRows(columns.headerRow + 1, lastRow - columns.headerRow)
+  }
+
+  var summary = ss.getSheetByName('Summary')
+  if (summary) {
+    ss.setActiveSheet(newSheet)
+    ss.moveActiveSheet(summary.getIndex())
+  }
+
+  return { sheetName: sheetName }
 }
 
 function parseNominal_(value) {

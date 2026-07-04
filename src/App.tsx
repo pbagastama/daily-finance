@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { LayoutList, PieChart, Plus } from 'lucide-react';
+import { LayoutList, PieChart, Plus, CalendarPlus } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
 import { DotPattern } from '@/components/magic-ui/dot-pattern';
 import {
@@ -9,6 +9,7 @@ import {
   useFilteredExpenses,
 } from '@/components/expense/expense-filters';
 import { ExpenseFormDialog } from '@/components/expense/expense-form-dialog';
+import { CreateSheetDialog } from '@/components/expense/create-sheet-dialog';
 import { ExpenseList } from '@/components/expense/expense-list';
 import { SheetSelector } from '@/components/expense/sheet-selector';
 import { StatsCards } from '@/components/expense/stats-cards';
@@ -19,21 +20,23 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ThemeProvider } from '@/hooks/use-theme';
 import { useExpenses } from '@/hooks/use-expenses';
+import { useSheetTabs } from '@/hooks/use-sheet-tabs';
 import {
   getDefaultSheetTab,
   sheetHasKategoriJajan,
-  type SheetTab,
 } from '@/lib/constants';
 import type { Expense, ExpenseInput } from '@/types/expense';
 
 const queryClient = new QueryClient();
 
 function FinanceDashboard() {
-  const [activeSheet, setActiveSheet] =
-    useState<Exclude<SheetTab, 'Summary'>>(getDefaultSheetTab());
+  const { tabs, createSheet, isCreating: isCreatingSheet, ensureTabInList, refetch: refetchTabs } =
+    useSheetTabs();
+  const [activeSheet, setActiveSheet] = useState<string>(() => getDefaultSheetTab());
   const [activeTab, setActiveTab] = useState<'list' | 'summary'>('list');
   const [filters, setFilters] = useExpenseFiltersState();
   const [formOpen, setFormOpen] = useState(false);
+  const [addMonthOpen, setAddMonthOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
   const {
@@ -53,8 +56,15 @@ function FinanceDashboard() {
     isDeleting,
   } = useExpenses(activeSheet);
 
-  const filteredExpenses = useFilteredExpenses(expenses, filters);
+  const filteredExpenses = useFilteredExpenses<Expense>(expenses, filters);
   const showKategoriJajanFilter = sheetHasKategoriJajan(activeSheet);
+
+  useEffect(() => {
+    if (tabs.length === 0) return;
+    setActiveSheet((current) =>
+      tabs.includes(current) ? current : getDefaultSheetTab(tabs),
+    );
+  }, [tabs]);
 
   useEffect(() => {
     setFilters((current) => ({ ...current, kategoriJajan: 'all' }));
@@ -105,6 +115,43 @@ function FinanceDashboard() {
     setFormOpen(true);
   }
 
+  const templateSheet = tabs[tabs.length - 1] ?? 'Juni 2026';
+
+  function openAddMonthDialog() {
+    setAddMonthOpen(true);
+  }
+
+  async function handleCreateMonth(sheetName: string) {
+    if (tabs.includes(sheetName)) {
+      ensureTabInList(sheetName);
+      setActiveSheet(sheetName);
+      toast.info(`Sheet "${sheetName}" sudah ada — dialihkan ke tab tersebut`);
+      return;
+    }
+
+    try {
+      await createSheet({ sheetName, templateSheet });
+      ensureTabInList(sheetName);
+      await refetchTabs();
+      setActiveSheet(sheetName);
+      toast.success(`Sheet "${sheetName}" berhasil dibuat`);
+    } catch (createError) {
+      const message =
+        createError instanceof Error ? createError.message : 'Gagal membuat sheet baru';
+
+      if (/sudah ada|already exists/i.test(message)) {
+        ensureTabInList(sheetName);
+        await refetchTabs();
+        setActiveSheet(sheetName);
+        toast.info(`Sheet "${sheetName}" sudah ada — ditambahkan ke daftar bulan`);
+        return;
+      }
+
+      toast.error(message);
+      throw createError;
+    }
+  }
+
   return (
     <div className='relative flex min-h-screen flex-col overflow-hidden'>
       <DotPattern className='opacity-40' />
@@ -127,7 +174,19 @@ function FinanceDashboard() {
             </p>
           </div>
           <div className='flex items-center gap-2'>
-            <SheetSelector value={activeSheet} onChange={setActiveSheet} />
+            <SheetSelector
+              tabs={tabs}
+              value={activeSheet}
+              onChange={setActiveSheet}
+            />
+            <Button
+              variant='outline'
+              onClick={openAddMonthDialog}
+              disabled={!writeEnabled || isCreatingSheet}
+              className='hidden shrink-0 md:inline-flex'>
+              <CalendarPlus className='h-4 w-4' />
+              {isCreatingSheet ? 'Membuat...' : 'Bulan Baru'}
+            </Button>
             <Button
               onClick={openCreateForm}
               disabled={!writeEnabled}
@@ -216,6 +275,16 @@ function FinanceDashboard() {
         writeEnabled={writeEnabled}
         isSubmitting={isCreating || isUpdating}
         onSubmit={handleSubmit}
+      />
+
+      <CreateSheetDialog
+        open={addMonthOpen}
+        onOpenChange={setAddMonthOpen}
+        existingTabs={tabs}
+        templateSheet={templateSheet}
+        writeEnabled={writeEnabled}
+        isSubmitting={isCreatingSheet}
+        onConfirm={handleCreateMonth}
       />
 
       <Toaster richColors position='top-center' />
