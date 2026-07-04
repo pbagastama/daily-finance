@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LayoutList, PieChart, Plus, CalendarPlus } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ThemeProvider } from '@/hooks/use-theme';
 import { useExpenses } from '@/hooks/use-expenses';
+import { useCategories } from '@/hooks/use-categories';
 import { useSheetTabs } from '@/hooks/use-sheet-tabs';
 import {
   getDefaultSheetTab,
@@ -55,6 +56,12 @@ function FinanceDashboard() {
     isUpdating,
     isDeleting,
   } = useExpenses(activeSheet);
+
+  const expenseCategories = useMemo(
+    () => expenses.map((item) => item.kategori),
+    [expenses],
+  );
+  const { categories, addCategory } = useCategories(expenseCategories);
 
   const filteredExpenses = useFilteredExpenses<Expense>(expenses, filters);
   const showKategoriJajanFilter = sheetHasKategoriJajan(activeSheet);
@@ -222,13 +229,13 @@ function FinanceDashboard() {
                 setActiveTab(value as 'list' | 'summary')
               }
               className='space-y-3 md:space-y-4'>
-              <TabsList className='hidden w-full max-w-xs md:inline-flex'>
-                <TabsTrigger value='list' className='flex-1 gap-1.5'>
-                  <LayoutList className='h-4 w-4 shrink-0 opacity-70' />
+              <TabsList className='hidden w-full max-w-sm md:inline-flex'>
+                <TabsTrigger value='list' className='flex-1'>
+                  <LayoutList className='h-4 w-4 shrink-0' />
                   Daftar
                 </TabsTrigger>
-                <TabsTrigger value='summary' className='flex-1 gap-1.5'>
-                  <PieChart className='h-4 w-4 shrink-0 opacity-70' />
+                <TabsTrigger value='summary' className='flex-1'>
+                  <PieChart className='h-4 w-4 shrink-0' />
                   Ringkasan
                 </TabsTrigger>
               </TabsList>
@@ -237,6 +244,7 @@ function FinanceDashboard() {
                 <ExpenseFiltersBar
                   filters={filters}
                   onChange={setFilters}
+                  categories={categories}
                   showKategoriJajan={showKategoriJajanFilter}
                 />
                 <ExpenseList
@@ -272,6 +280,8 @@ function FinanceDashboard() {
         onOpenChange={setFormOpen}
         expense={editingExpense}
         activeSheet={activeSheet}
+        categories={categories}
+        addCategory={addCategory}
         writeEnabled={writeEnabled}
         isSubmitting={isCreating || isUpdating}
         onSubmit={handleSubmit}

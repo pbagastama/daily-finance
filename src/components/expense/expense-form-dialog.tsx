@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ShimmerButton } from '@/components/magic-ui/shimmer-button'
 import { GlassDatePicker } from '@/components/magic-ui/glass-date-picker'
@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS, sheetHasKategoriJajan } from '@/lib/constants'
+import { KATEGORI_JAJAN, PLATFORMS, sheetHasKategoriJajan } from '@/lib/constants'
 import type { Expense, ExpenseInput } from '@/types/expense'
 
 interface ExpenseFormDialogProps {
@@ -28,6 +28,8 @@ interface ExpenseFormDialogProps {
   onOpenChange: (open: boolean) => void
   expense?: Expense | null
   activeSheet: string
+  categories: string[]
+  addCategory: (name: string) => string | null
   writeEnabled: boolean
   isSubmitting: boolean
   onSubmit: (data: ExpenseInput) => Promise<void>
@@ -45,6 +47,8 @@ export function ExpenseFormDialog({
   onOpenChange,
   expense,
   activeSheet,
+  categories,
+  addCategory,
   writeEnabled,
   isSubmitting,
   onSubmit,
@@ -58,10 +62,17 @@ export function ExpenseFormDialog({
     keterangan: '',
     nominal: 0,
   })
+  const [showAddCategory, setShowAddCategory] = useState(false)
+  const [newCategory, setNewCategory] = useState('')
 
   const showKategoriJajanField = supportsKategoriJajan && form.kategori === 'Makan & Jajan'
 
   useEffect(() => {
+    if (!open) {
+      setShowAddCategory(false)
+      setNewCategory('')
+    }
+
     if (expense) {
       setForm({
         tanggal: expense.tanggal,
@@ -82,6 +93,29 @@ export function ExpenseFormDialog({
       })
     }
   }, [expense, open])
+
+  function handleAddCategory() {
+    const trimmed = newCategory.trim()
+    if (!trimmed) {
+      toast.error('Nama kategori wajib diisi')
+      return
+    }
+
+    const added = addCategory(trimmed)
+    if (!added) {
+      toast.error('Kategori sudah ada')
+      return
+    }
+
+    setForm((current) => ({
+      ...current,
+      kategori: added,
+      kategoriJajan: added === 'Makan & Jajan' ? current.kategoriJajan : undefined,
+    }))
+    setNewCategory('')
+    setShowAddCategory(false)
+    toast.success(`Kategori "${added}" ditambahkan`)
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -162,7 +196,7 @@ export function ExpenseFormDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CATEGORIES.map((kategori) => (
+                  {categories.map((kategori) => (
                     <SelectItem key={kategori} value={kategori}>
                       {kategori}
                     </SelectItem>
@@ -171,6 +205,46 @@ export function ExpenseFormDialog({
               </Select>
             </div>
           </div>
+
+          {showAddCategory ? (
+            <div className="space-y-2">
+              <Label htmlFor="new-category">Tambah Kategori Baru</Label>
+              <Input
+                id="new-category"
+                placeholder="Nama kategori baru"
+                value={newCategory}
+                onChange={(event) => setNewCategory(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    handleAddCategory()
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowAddCategory(false)
+                    setNewCategory('')
+                  }}>
+                  Batal
+                </Button>
+                <Button type="button" onClick={handleAddCategory}>
+                  Tambah
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="flex items-center gap-1 text-xs text-primary hover:underline"
+              onClick={() => setShowAddCategory(true)}>
+              <Plus className="h-3 w-3" />
+              Tambah kategori baru
+            </button>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="keterangan">Keterangan</Label>

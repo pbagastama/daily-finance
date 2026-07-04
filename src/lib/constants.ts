@@ -132,7 +132,7 @@ export function getDefaultMonthYear(existingTabs: string[]): { month: number; ye
 
 export const PLATFORMS = ['Gopay', 'BCA', 'Jenius', 'Jago'] as const
 
-export const CATEGORIES = [
+export const DEFAULT_CATEGORIES = [
   'Makan & Jajan',
   'Transportasi',
   'Keluarga',
@@ -142,6 +142,49 @@ export const CATEGORIES = [
   'Investasi',
   'Events',
 ] as const
+
+export const CATEGORIES = [...DEFAULT_CATEGORIES]
+
+export const CATEGORIES_STORAGE_KEY = 'daily-finance-categories'
+
+export function loadStoredCategories(): string[] {
+  try {
+    const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string')
+  } catch {
+    return []
+  }
+}
+
+export function saveStoredCategories(categories: string[]) {
+  localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories))
+}
+
+export function mergeCategories(...sources: string[][]): string[] {
+  const custom = new Set<string>(loadStoredCategories())
+
+  for (const source of sources) {
+    for (const cat of source) {
+      const trimmed = cat.trim()
+      if (
+        trimmed &&
+        !(DEFAULT_CATEGORIES as readonly string[]).includes(trimmed)
+      ) {
+        custom.add(trimmed)
+      }
+    }
+  }
+
+  saveStoredCategories([...custom].sort((a, b) => a.localeCompare(b, 'id')))
+
+  return [
+    ...DEFAULT_CATEGORIES,
+    ...[...custom].sort((a, b) => a.localeCompare(b, 'id')),
+  ]
+}
 
 /** Sheet Nov–Des 2025: Nominal di kolom E. Sheet Jan 2026+: Kategori Jajan di E, Nominal di F. */
 export const LEGACY_SHEET_TABS = ['November', 'Desember'] as const

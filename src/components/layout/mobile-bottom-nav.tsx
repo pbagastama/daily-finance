@@ -22,7 +22,7 @@ export function MobileBottomNav({
           onClick={() => onTabChange('list')}
           className={cn(
             'flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors',
-            activeTab === 'list' ? 'text-primary' : 'text-muted-foreground'
+            activeTab === 'list' ? 'text-primary' : 'text-muted-foreground',
           )}>
           <span className='inline-flex items-center gap-1.5'>
             <LayoutList className='h-4 w-4 shrink-0' />
@@ -44,7 +44,7 @@ export function MobileBottomNav({
           onClick={() => onTabChange('summary')}
           className={cn(
             'flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-xs font-medium transition-colors',
-            activeTab === 'summary' ? 'text-primary' : 'text-muted-foreground'
+            activeTab === 'summary' ? 'text-primary' : 'text-muted-foreground',
           )}>
           <span className='inline-flex items-center gap-1.5'>
             <PieChart className='h-4 w-4 shrink-0' />

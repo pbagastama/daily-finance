@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CATEGORIES, KATEGORI_JAJAN, PLATFORMS } from '@/lib/constants'
+import { KATEGORI_JAJAN, PLATFORMS } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
 export type DateSortOrder = 'desc' | 'asc'
@@ -25,12 +25,14 @@ export interface ExpenseFilters {
 interface ExpenseFiltersBarProps {
   filters: ExpenseFilters
   onChange: (filters: ExpenseFilters) => void
+  categories: string[]
   showKategoriJajan?: boolean
 }
 
 export function ExpenseFiltersBar({
   filters,
   onChange,
+  categories,
   showKategoriJajan = false,
 }: ExpenseFiltersBarProps) {
   const [showFilters, setShowFilters] = useState(false)
@@ -119,7 +121,7 @@ export function ExpenseFiltersBar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Semua Kategori</SelectItem>
-            {CATEGORIES.map((kategori) => (
+            {categories.map((kategori) => (
               <SelectItem key={kategori} value={kategori}>
                 {kategori}
               </SelectItem>

@@ -168,13 +168,34 @@
   }
 
   .glass-tabs {
-    @apply rounded-xl border border-white/10 bg-card/40 p-1 backdrop-blur-xl;
-    @apply dark:border-white/10 dark:bg-card/25;
+    @apply inline-flex items-center gap-1 rounded-full border border-white/10 bg-muted/50 p-1;
+    @apply dark:border-white/10 dark:bg-muted/30;
   }
 
-  .glass-tab-active {
-    @apply border border-white/15 bg-card/70 shadow-sm backdrop-blur-md;
-    @apply dark:border-white/10 dark:bg-card/50;
+  .glass-tabs [data-state='active'] {
+    background-color: #31aae7;
+    color: #ffffff;
+    font-weight: 600;
+    border-radius: 9999px;
+    border: none;
+    box-shadow: none;
+  }
+
+  .glass-tabs [data-state='inactive'] {
+    background-color: transparent;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .glass-tabs [data-state='inactive']:hover {
+    color: hsl(var(--foreground));
+  }
+
+  .glass-tabs [data-state='active'] svg {
+    opacity: 1;
+  }
+
+  .glass-tabs [data-state='inactive'] svg {
+    opacity: 0.6;
   }
 
   .glass-shine {
