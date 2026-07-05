@@ -10,6 +10,7 @@ import {
 } from '@/components/expense/expense-filters';
 import { ExpenseFormDialog } from '@/components/expense/expense-form-dialog';
 import { CreateSheetDialog } from '@/components/expense/create-sheet-dialog';
+import { DeleteExpenseDialog } from '@/components/expense/delete-expense-dialog';
 import { ExpenseList } from '@/components/expense/expense-list';
 import { SheetSelector } from '@/components/expense/sheet-selector';
 import { StatsCards } from '@/components/expense/stats-cards';
@@ -39,6 +40,8 @@ function FinanceDashboard() {
   const [formOpen, setFormOpen] = useState(false);
   const [addMonthOpen, setAddMonthOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletingExpense, setDeletingExpense] = useState<Expense | null>(null);
 
   const {
     expenses,
@@ -97,18 +100,25 @@ function FinanceDashboard() {
     }
   }
 
-  async function handleDelete(expense: Expense) {
-    if (!confirm(`Hapus "${expense.keterangan}"?`)) return;
+  function openDeleteDialog(expense: Expense) {
+    setDeletingExpense(expense);
+    setDeleteOpen(true);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deletingExpense) return;
 
     try {
-      await deleteExpense(expense.rowIndex);
+      await deleteExpense(deletingExpense.rowIndex);
       toast.success('Pengeluaran dihapus');
+      setDeletingExpense(null);
     } catch (deleteError) {
       toast.error(
         deleteError instanceof Error
           ? deleteError.message
-          : 'Gagal menghapus data'
+          : 'Gagal menghapus data',
       );
+      throw deleteError;
     }
   }
 
@@ -256,7 +266,7 @@ function FinanceDashboard() {
                   writeEnabled={writeEnabled}
                   isDeleting={isDeleting}
                   onEdit={openEditForm}
-                  onDelete={handleDelete}
+                  onDelete={openDeleteDialog}
                 />
               </TabsContent>
 
@@ -295,6 +305,17 @@ function FinanceDashboard() {
         writeEnabled={writeEnabled}
         isSubmitting={isCreatingSheet}
         onConfirm={handleCreateMonth}
+      />
+
+      <DeleteExpenseDialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          setDeleteOpen(open);
+          if (!open) setDeletingExpense(null);
+        }}
+        expense={deletingExpense}
+        isDeleting={isDeleting}
+        onConfirm={handleConfirmDelete}
       />
 
       <Toaster richColors position='top-center' />

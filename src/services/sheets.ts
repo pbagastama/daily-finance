@@ -145,10 +145,59 @@ export async function fetchExpensesFromGviz(sheet: string): Promise<Expense[]> {
   const data = parseGvizResponse(text)
   const columns = buildColumnMap(data.table.cols)
 
-  return data.table.rows
+  const expenses = data.table.rows
     .map((row, index) => mapRowToExpense(sheet, index + 2, row.c, columns))
     .filter((expense): expense is Expense => expense !== null)
-    .sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())
+
+  return dedupeExpensesByRowIndex(expenses)
+}
+
+function dedupeExpensesByRowIndex(expenses: Expense[]): Expense[] {
+  const byRowIndex = new Map<number, Expense>()
+
+  for (const expense of expenses) {
+    byRowIndex.set(expense.rowIndex, expense)
+  }
+
+  return [...byRowIndex.values()].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())
+}
+
+export async function fetchExpensesFromAppsScript(sheet: string): Promise<Expense[]> {
+  if (!APPS_SCRIPT_URL) {
+    throw new Error('Apps Script URL belum dikonfigurasi')
+  }
+
+  const url = `${APPS_SCRIPT_URL}?sheet=${encodeURIComponent(sheet)}`
+  const response = await fetch(url)
+
+  if (!response.ok) {
+    throw new Error(`Gagal memuat data dari Apps Script (${response.status})`)
+  }
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: Record<string, unknown>[]
+    error?: string
+  }>(response)
+
+  if (!result.success || !Array.isArray(result.data)) {
+    throw new Error(result.error ?? 'Gagal memuat data dari Apps Script')
+  }
+
+  return dedupeExpensesByRowIndex(result.data.map(mapApiExpense))
+}
+
+/** Baca via Apps Script jika tersedia (rowIndex akurat), fallback ke gviz publik. */
+export async function fetchExpenses(sheet: string): Promise<Expense[]> {
+  if (APPS_SCRIPT_URL) {
+    try {
+      return await fetchExpensesFromAppsScript(sheet)
+    } catch {
+      return fetchExpensesFromGviz(sheet)
+    }
+  }
+
+  return fetchExpensesFromGviz(sheet)
 }
 
 async function parseAppsScriptJson<T>(response: Response): Promise<T> {
@@ -165,11 +214,6 @@ async function parseAppsScriptJson<T>(response: Response): Promise<T> {
   } catch {
     throw new Error('Respons Apps Script bukan JSON yang valid.')
   }
-}
-
-/** Baca data selalu via gviz (publik). Apps Script dipakai hanya untuk write. */
-export async function fetchExpenses(sheet: string): Promise<Expense[]> {
-  return fetchExpensesFromGviz(sheet)
 }
 
 export function isWriteEnabled(): boolean {
@@ -301,11 +345,14 @@ export async function mutateExpense(payload: SheetMutationPayload): Promise<Expe
     throw new Error('Mode baca saja. Deploy Google Apps Script dan set VITE_APPS_SCRIPT_URL untuk menulis data.')
   }
 
+  const requestId = payload.requestId ?? crypto.randomUUID()
+
   const response = await fetch(APPS_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       ...payload,
+      requestId,
       data: payload.data
         ? {
             ...payload.data,

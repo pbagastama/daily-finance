@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ShimmerButton } from '@/components/magic-ui/shimmer-button'
@@ -64,6 +64,8 @@ export function ExpenseFormDialog({
   })
   const [showAddCategory, setShowAddCategory] = useState(false)
   const [newCategory, setNewCategory] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
 
   const showKategoriJajanField = supportsKategoriJajan && form.kategori === 'Makan & Jajan'
 
@@ -120,6 +122,8 @@ export function ExpenseFormDialog({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
 
+    if (isSubmittingRef.current || isSubmitting || isSaving) return
+
     if (!writeEnabled) {
       toast.error('Mode baca saja. Deploy Apps Script untuk menambah data.')
       return
@@ -135,9 +139,19 @@ export function ExpenseFormDialog({
       return
     }
 
-    await onSubmit(form)
-    onOpenChange(false)
+    isSubmittingRef.current = true
+    setIsSaving(true)
+
+    try {
+      await onSubmit(form)
+      onOpenChange(false)
+    } finally {
+      isSubmittingRef.current = false
+      setIsSaving(false)
+    }
   }
+
+  const isBusy = isSubmitting || isSaving
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -308,8 +322,8 @@ export function ExpenseFormDialog({
               Batal
             </Button>
             {writeEnabled ? (
-              <ShimmerButton type="submit" disabled={isSubmitting}>
-                {isSubmitting ? (
+              <ShimmerButton type="submit" disabled={isBusy}>
+                {isBusy ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Menyimpan...

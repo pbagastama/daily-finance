@@ -30,23 +30,46 @@ function doGet(e) {
 function doPost(e) {
   try {
     const payload = JSON.parse(e.postData.contents)
-    const { action, sheet, rowIndex, data } = payload
+    const requestId = payload.requestId
 
-    switch (action) {
-      case 'create':
-        return jsonResponse_({ success: true, data: createExpense_(sheet, data) })
-      case 'update':
-        return jsonResponse_({ success: true, data: updateExpense_(sheet, rowIndex, data) })
-      case 'delete':
-        return jsonResponse_({ success: true, data: deleteExpense_(sheet, rowIndex) })
-      case 'createSheet':
-        return jsonResponse_({
-          success: true,
-          data: createSheet_(sheet, payload.templateSheet),
-        })
-      default:
-        return jsonResponse_({ success: false, error: 'Unknown action' })
+    if (requestId) {
+      var cache = CacheService.getScriptCache()
+      var cacheKey = 'req_' + requestId
+      var cached = cache.get(cacheKey)
+      if (cached) {
+        return jsonResponse_(JSON.parse(cached))
+      }
     }
+
+    var result
+    switch (payload.action) {
+      case 'create':
+        result = { success: true, data: createExpense_(payload.sheet, payload.data) }
+        break
+      case 'update':
+        result = {
+          success: true,
+          data: updateExpense_(payload.sheet, payload.rowIndex, payload.data),
+        }
+        break
+      case 'delete':
+        result = { success: true, data: deleteExpense_(payload.sheet, payload.rowIndex) }
+        break
+      case 'createSheet':
+        result = {
+          success: true,
+          data: createSheet_(payload.sheet, payload.templateSheet),
+        }
+        break
+      default:
+        result = { success: false, error: 'Unknown action' }
+    }
+
+    if (requestId) {
+      CacheService.getScriptCache().put('req_' + requestId, JSON.stringify(result), 600)
+    }
+
+    return jsonResponse_(result)
   } catch (error) {
     return jsonResponse_({ success: false, error: String(error) })
   }
@@ -180,15 +203,67 @@ function buildRowValues_(columns, data) {
   return { date: date, row: row }
 }
 
-function createExpense_(sheetName, data) {
-  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
-  if (!sheet) throw new Error('Sheet not found: ' + sheetName)
+function withScriptLock_(callback) {
+  var lock = LockService.getScriptLock()
+  lock.waitLock(10000)
+  try {
+    return callback()
+  } finally {
+    lock.releaseLock()
+  }
+}
 
-  const columns = getColumnMap_(sheet, sheetName)
-  const built = buildRowValues_(columns, data)
-  sheet.appendRow(built.row)
+function normalizeDateValue_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+  }
 
-  const rowIndex = sheet.getLastRow()
+  var parsed = new Date(value)
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, Session.getScriptTimeZone(), 'yyyy-MM-dd')
+  }
+
+  return String(value ?? '').trim()
+}
+
+function expenseFingerprintFromData_(data) {
+  return [
+    normalizeDateValue_(new Date(data.tanggal)),
+    String(data.platform ?? '').trim(),
+    String(data.kategori ?? '').trim(),
+    String(data.keterangan ?? '').trim(),
+    String(data.kategoriJajan ?? '').trim(),
+    String(parseNominal_(data.nominal)),
+  ].join('|')
+}
+
+function expenseFingerprintFromRow_(row, columns) {
+  return [
+    normalizeDateValue_(row[columns.tanggal]),
+    String(row[columns.platform] ?? '').trim(),
+    String(row[columns.kategori] ?? '').trim(),
+    String(row[columns.keterangan] ?? '').trim(),
+    columns.kategoriJajan !== null ? String(row[columns.kategoriJajan] ?? '').trim() : '',
+    String(parseNominal_(row[columns.nominal])),
+  ].join('|')
+}
+
+function findMatchingExpenseRow_(sheet, columns, dataStartRow, fingerprint) {
+  var lastRow = sheet.getLastRow()
+  if (lastRow < dataStartRow) return null
+
+  var scanFrom = Math.max(dataStartRow, lastRow - 4)
+  for (var rowNum = lastRow; rowNum >= scanFrom; rowNum--) {
+    var values = sheet.getRange(rowNum, 1, 1, columns.lastCol).getValues()[0]
+    if (expenseFingerprintFromRow_(values, columns) === fingerprint) {
+      return rowNum
+    }
+  }
+
+  return null
+}
+
+function buildExpenseResponse_(sheetName, rowIndex, data, built) {
   return {
     id: sheetName + '-' + rowIndex,
     rowIndex: rowIndex,
@@ -199,6 +274,27 @@ function createExpense_(sheetName, data) {
     kategoriJajan: data.kategoriJajan || '',
     nominal: data.nominal,
   }
+}
+
+function createExpense_(sheetName, data) {
+  return withScriptLock_(function () {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
+    if (!sheet) throw new Error('Sheet not found: ' + sheetName)
+
+    const columns = getColumnMap_(sheet, sheetName)
+    const built = buildRowValues_(columns, data)
+    const dataStartRow = columns.headerRow + 1
+    const fingerprint = expenseFingerprintFromData_(data)
+    const existingRow = findMatchingExpenseRow_(sheet, columns, dataStartRow, fingerprint)
+
+    if (existingRow) {
+      return buildExpenseResponse_(sheetName, existingRow, data, built)
+    }
+
+    sheet.appendRow(built.row)
+    const rowIndex = sheet.getLastRow()
+    return buildExpenseResponse_(sheetName, rowIndex, data, built)
+  })
 }
 
 function updateExpense_(sheetName, rowIndex, data) {
@@ -222,11 +318,18 @@ function updateExpense_(sheetName, rowIndex, data) {
 }
 
 function deleteExpense_(sheetName, rowIndex) {
-  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
-  if (!sheet) throw new Error('Sheet not found: ' + sheetName)
+  return withScriptLock_(function () {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
+    if (!sheet) throw new Error('Sheet not found: ' + sheetName)
 
-  sheet.deleteRow(rowIndex)
-  return { rowIndex: rowIndex }
+    var lastRow = sheet.getLastRow()
+    if (rowIndex > lastRow) {
+      return { rowIndex: rowIndex }
+    }
+
+    sheet.deleteRow(rowIndex)
+    return { rowIndex: rowIndex }
+  })
 }
 
 function listSheets_() {
