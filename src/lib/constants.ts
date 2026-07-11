@@ -16,6 +16,7 @@ export const APPS_SCRIPT_URL = normalizeAppsScriptUrl(
   import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined,
 )
 
+/** Daftar tab expense di Google Sheet (selain Summary). */
 export const DEFAULT_SHEET_TABS = [
   'November',
   'Desember',
@@ -25,7 +26,14 @@ export const DEFAULT_SHEET_TABS = [
   'April 26',
   'Mei 26',
   'Juni 2026',
+  'Juli 26',
 ] as const
+
+/** Tab yang aktif saat aplikasi pertama dibuka (bulan berjalan). */
+export const DEFAULT_ACTIVE_SHEET_TAB = 'Juli 26' as const
+
+/** Tab ringkasan / non-transaksi — tidak ditampilkan di dropdown expense. */
+export const NON_EXPENSE_SHEET_TABS = ['Summary'] as const
 
 /** @deprecated Gunakan DEFAULT_SHEET_TABS — daftar tab sekarang di-fetch dinamis dari Google Sheets */
 export const EXPENSE_SHEET_TABS = [...DEFAULT_SHEET_TABS]
@@ -50,7 +58,7 @@ export const MONTH_NAMES = [
 export function formatSheetTabName(month: number, year: number): string {
   const name = MONTH_NAMES[month]
   if (year === 2025 && (month === 10 || month === 11)) return name
-  if (year > 2026 || (year === 2026 && month >= 5)) return `${name} ${year}`
+  if (year === 2026 && month === 5) return 'Juni 2026'
   if (year === 2026) return `${name} 26`
   return `${name} ${year}`
 }
@@ -134,12 +142,14 @@ export const PLATFORMS = ['Gopay', 'BCA', 'Jenius', 'Jago'] as const
 
 export const DEFAULT_CATEGORIES = [
   'Makan & Jajan',
-  'Transportasi',
   'Keluarga',
   'Entertainment & Subs',
   'Credit & Paylater',
-  'Staycation',
+  'Belanja',
   'Investasi',
+  'Nikahan Salsa',
+  'Transportasi',
+  'Staycation',
   'Events',
 ] as const
 
@@ -195,15 +205,48 @@ export function sheetHasKategoriJajan(sheet: string): boolean {
   return !(LEGACY_SHEET_TABS as readonly string[]).includes(sheet)
 }
 
-export function getDefaultSheetTab(tabs?: string[]): string {
-  const now = new Date()
-  const preferred = formatSheetTabName(now.getMonth(), now.getFullYear())
-  const available = tabs ?? [...DEFAULT_SHEET_TABS]
+export function isExpenseSheetTab(tab: string): boolean {
+  return !(NON_EXPENSE_SHEET_TABS as readonly string[]).includes(tab)
+}
 
-  if (available.includes(preferred)) return preferred
+export function filterExpenseSheetTabs(tabs: string[]): string[] {
+  return tabs.filter(isExpenseSheetTab)
+}
+
+/** Cocokkan nama tab yang setara (mis. "Juli 2026" → "Juli 26"). */
+export function resolveSheetTabName(preferred: string, tabs: string[]): string {
+  if (tabs.includes(preferred)) return preferred
+
+  const parsed = parseSheetTabName(preferred)
+  if (!parsed) return preferred
+
+  for (const tab of tabs) {
+    const candidate = parseSheetTabName(tab)
+    if (
+      candidate &&
+      candidate.month === parsed.month &&
+      candidate.year === parsed.year
+    ) {
+      return tab
+    }
+  }
+
+  return preferred
+}
+
+export function getDefaultSheetTab(tabs?: string[]): string {
+  const available = filterExpenseSheetTabs(tabs ?? [...DEFAULT_SHEET_TABS])
+
+  const explicit = resolveSheetTabName(DEFAULT_ACTIVE_SHEET_TAB, available)
+  if (available.includes(explicit)) return explicit
+
+  const now = new Date()
+  const currentMonth = formatSheetTabName(now.getMonth(), now.getFullYear())
+  const resolved = resolveSheetTabName(currentMonth, available)
+  if (available.includes(resolved)) return resolved
 
   const sorted = sortSheetTabs(available)
-  return sorted[sorted.length - 1] ?? 'Juni 2026'
+  return sorted[sorted.length - 1] ?? DEFAULT_ACTIVE_SHEET_TAB
 }
 
 export const QUERY_KEYS = {
@@ -232,7 +275,9 @@ export function saveStoredSheetTabs(tabs: string[]) {
 export function mergeSheetTabLists(...sources: string[][]): string[] {
   const unique = new Set<string>()
   for (const source of sources) {
-    for (const tab of source) unique.add(tab)
+    for (const tab of source) {
+      if (isExpenseSheetTab(tab)) unique.add(tab)
+    }
   }
   return sortSheetTabs([...unique])
 }

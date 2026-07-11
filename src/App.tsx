@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LayoutList, PieChart, Plus, CalendarPlus } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
@@ -25,6 +25,7 @@ import { useCategories } from '@/hooks/use-categories';
 import { useSheetTabs } from '@/hooks/use-sheet-tabs';
 import {
   getDefaultSheetTab,
+  resolveSheetTabName,
   sheetHasKategoriJajan,
 } from '@/lib/constants';
 import type { Expense, ExpenseInput } from '@/types/expense';
@@ -42,6 +43,7 @@ function FinanceDashboard() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletingExpense, setDeletingExpense] = useState<Expense | null>(null);
+  const hasSyncedDefaultSheet = useRef(false);
 
   const {
     expenses,
@@ -71,9 +73,19 @@ function FinanceDashboard() {
 
   useEffect(() => {
     if (tabs.length === 0) return;
-    setActiveSheet((current) =>
-      tabs.includes(current) ? current : getDefaultSheetTab(tabs),
-    );
+
+    if (!hasSyncedDefaultSheet.current) {
+      setActiveSheet(getDefaultSheetTab(tabs));
+      hasSyncedDefaultSheet.current = true;
+      return;
+    }
+
+    setActiveSheet((current) => {
+      if (tabs.includes(current)) return current;
+      const resolved = resolveSheetTabName(current, tabs);
+      if (tabs.includes(resolved)) return resolved;
+      return getDefaultSheetTab(tabs);
+    });
   }, [tabs]);
 
   useEffect(() => {

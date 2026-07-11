@@ -1,6 +1,7 @@
 import {
   APPS_SCRIPT_URL,
   DEFAULT_SHEET_TABS,
+  filterExpenseSheetTabs,
   formatSheetTabName,
   loadStoredSheetTabs,
   mergeSheetTabLists,
@@ -244,6 +245,24 @@ function generateSheetCandidates(): string[] {
   return sortSheetTabs(candidates)
 }
 
+let cachedFallbackSig: string | null = null
+
+async function getGvizFallbackSig(): Promise<string> {
+  if (cachedFallbackSig) return cachedFallbackSig
+
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('November')}`
+  const response = await fetch(url)
+  const text = await response.text()
+  cachedFallbackSig = text.match(/"sig":"(\d+)"/)?.[1] ?? ''
+  return cachedFallbackSig
+}
+
+function isExpenseSheetGvizResponse(text: string): boolean {
+  if (text.includes('Ringkasan Bulanan')) return false
+  if (text.includes('Column 1 ')) return false
+  return /Tanggal/i.test(text)
+}
+
 async function probeSheetExists(sheetName: string): Promise<boolean> {
   try {
     const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`
@@ -251,7 +270,16 @@ async function probeSheetExists(sheetName: string): Promise<boolean> {
     if (!response.ok) return false
 
     const text = await response.text()
-    return text.includes('"cols"') && !text.includes('"status":"error"')
+    if (!text.includes('"cols"') || text.includes('"status":"error"')) return false
+    if (!isExpenseSheetGvizResponse(text)) return false
+
+    const sig = text.match(/"sig":"(\d+)"/)?.[1]
+    const fallbackSig = await getGvizFallbackSig()
+    if (sig && fallbackSig && sig === fallbackSig && sheetName !== 'November') {
+      return false
+    }
+
+    return true
   } catch {
     return false
   }
@@ -289,7 +317,7 @@ function resolveSheetTabs(...sources: Array<string[] | null | undefined>): strin
     ...sources.filter((source): source is string[] => Boolean(source?.length)),
   )
   saveStoredSheetTabs(merged)
-  return merged
+  return filterExpenseSheetTabs(merged)
 }
 
 export async function fetchSheetTabs(): Promise<string[]> {
