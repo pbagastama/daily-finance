@@ -67,6 +67,9 @@ function doPost(e) {
           data: createSheet_(payload.sheet, payload.templateSheet),
         }
         break
+      case 'fetchDrive':
+        result = { success: true, data: fetchDrive_(payload.driveUrl) }
+        return jsonResponse_(result)
       default:
         result = { success: false, error: 'Unknown action' }
     }
@@ -466,6 +469,166 @@ function createSheet_(sheetName, templateSheetName) {
   }
 
   return { sheetName: sheetName }
+}
+
+/**
+ * Jalankan sekali dari editor: pilih authorizeDrive → Run.
+ * Dialog izin Google Drive dan UrlFetch muncul di sini, bukan saat Deploy.
+ */
+function authorizeDrive() {
+  DriveApp.getRootFolder()
+  UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true })
+}
+
+var DRIVE_MAX_FILES = 20
+var DRIVE_MAX_FILE_BYTES = 15 * 1024 * 1024
+
+function parseDriveUrl_(input) {
+  var value = String(input || '').trim()
+  if (!value) throw new Error('Link Google Drive kosong')
+
+  var folder = value.match(/\/(?:drive\/(?:u\/\d+\/)?)?folders\/([a-zA-Z0-9_-]+)/i)
+  if (folder) return { type: 'folder', id: folder[1] }
+
+  var file = value.match(/\/file\/d\/([a-zA-Z0-9_-]+)/i)
+  if (file) return { type: 'file', id: file[1] }
+
+  var queryId = value.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+  if (queryId) return { type: 'file', id: queryId[1] }
+
+  if (/^[a-zA-Z0-9_-]{25,}$/.test(value)) return { type: 'file', id: value }
+
+  throw new Error('Link Google Drive tidak dikenali. Gunakan link folder atau file.')
+}
+
+function isSupportedDriveFile_(name, mimeType) {
+  var lowerName = String(name || '').toLowerCase()
+  var mime = String(mimeType || '').toLowerCase()
+  if (mime === 'application/pdf' || mime.indexOf('image/') === 0) return true
+  return /\.(pdf|png|jpe?g|webp|gif|bmp)$/.test(lowerName)
+}
+
+function encodeDriveBlob_(name, blob) {
+  var bytes = blob.getBytes()
+  if (bytes.length > DRIVE_MAX_FILE_BYTES) {
+    throw new Error(name + ': ukuran maksimal 15 MB')
+  }
+
+  return {
+    name: name,
+    mimeType: blob.getContentType() || 'application/octet-stream',
+    size: bytes.length,
+    contentBase64: Utilities.base64Encode(bytes),
+  }
+}
+
+function readDriveAppFile_(file) {
+  var name = file.getName()
+  var mimeType = file.getMimeType()
+  if (!isSupportedDriveFile_(name, mimeType)) return null
+  return encodeDriveBlob_(name, file.getBlob())
+}
+
+function collectFolderFiles_(folder) {
+  var items = []
+  var files = folder.getFiles()
+  while (files.hasNext()) {
+    if (items.length >= DRIVE_MAX_FILES) break
+    var encoded = readDriveAppFile_(files.next())
+    if (encoded) items.push(encoded)
+  }
+  return items
+}
+
+function fetchPublicDriveFile_(id, fallbackName) {
+  var url = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id)
+  var response = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+  })
+  var contentType = String(
+    response.getHeaders()['Content-Type'] || response.getHeaders()['content-type'] || '',
+  )
+  if (response.getResponseCode() !== 200 || contentType.toLowerCase().indexOf('text/html') === 0) {
+    throw new Error(
+      'Tidak bisa mengunduh file Drive. Pastikan file/folder dibagikan "Anyone with the link".',
+    )
+  }
+
+  var blob = response.getBlob()
+  var name = fallbackName || blob.getName() || 'mutasi.pdf'
+  if (!isSupportedDriveFile_(name, blob.getContentType())) {
+    throw new Error(name + ': format file tidak didukung')
+  }
+  return encodeDriveBlob_(name, blob)
+}
+
+function listPublicFolderFileIds_(folderId) {
+  var url = 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(folderId)
+  var html = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+  }).getContentText()
+  var ids = []
+  var regex = /\/file\/d\/([a-zA-Z0-9_-]+)/g
+  var jsonRegex = /"id"\s*:\s*"([a-zA-Z0-9_-]{25,})"/g
+  var match
+  while ((match = regex.exec(html))) {
+    if (match[1] !== folderId && ids.indexOf(match[1]) === -1) ids.push(match[1])
+    if (ids.length >= DRIVE_MAX_FILES) return ids
+  }
+  while ((match = jsonRegex.exec(html))) {
+    if (match[1] !== folderId && ids.indexOf(match[1]) === -1) ids.push(match[1])
+    if (ids.length >= DRIVE_MAX_FILES) break
+  }
+  return ids
+}
+
+function fetchDrive_(driveUrl) {
+  var parsed = parseDriveUrl_(driveUrl)
+  var items = []
+
+  try {
+    if (parsed.type === 'folder') {
+      items = collectFolderFiles_(DriveApp.getFolderById(parsed.id))
+    } else {
+      try {
+        var encoded = readDriveAppFile_(DriveApp.getFileById(parsed.id))
+        if (encoded) items = [encoded]
+      } catch (fileError) {
+        items = collectFolderFiles_(DriveApp.getFolderById(parsed.id))
+      }
+    }
+  } catch (driveError) {
+    if (parsed.type === 'folder') {
+      var publicIds = listPublicFolderFileIds_(parsed.id)
+      if (publicIds.length === 0) {
+        throw new Error(
+          'Folder Drive tidak bisa dibaca. Bagikan folder ke akun yang menjalankan Apps Script, atau set ke "Anyone with the link".',
+        )
+      }
+      publicIds.forEach(function (id) {
+        if (items.length >= DRIVE_MAX_FILES) return
+        try {
+          items.push(fetchPublicDriveFile_(id, ''))
+        } catch (fileError) {
+          // Skip files that cannot be downloaded publicly.
+        }
+      })
+    } else {
+      items = [fetchPublicDriveFile_(parsed.id, '')]
+    }
+  }
+
+  if (!items.length) {
+    throw new Error('Tidak ada PDF atau gambar mutasi di link Google Drive tersebut')
+  }
+
+  items.sort(function (a, b) {
+    return String(a.name).localeCompare(String(b.name), 'id')
+  })
+
+  return { files: items }
 }
 
 function parseNominal_(value) {

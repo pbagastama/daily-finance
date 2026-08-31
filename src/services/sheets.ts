@@ -462,6 +462,71 @@ export async function batchCreateExpenses(
   }
 }
 
+export interface DriveFetchedFile {
+  name: string
+  mimeType: string
+  size: number
+  contentBase64: string
+}
+
+function guessFileMime(name: string, mimeType: string): string {
+  if (mimeType && mimeType !== 'application/octet-stream') return mimeType
+  const extension = name.split('.').pop()?.toLowerCase()
+  if (extension === 'pdf') return 'application/pdf'
+  if (extension === 'png') return 'image/png'
+  if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg'
+  if (extension === 'webp') return 'image/webp'
+  return mimeType || 'application/octet-stream'
+}
+
+export function driveFileToBrowserFile(file: DriveFetchedFile): File {
+  const binary = atob(file.contentBase64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+
+  return new File([bytes], file.name, {
+    type: guessFileMime(file.name, file.mimeType),
+    lastModified: Date.now(),
+  })
+}
+
+export async function fetchDriveFiles(driveUrl: string): Promise<File[]> {
+  if (!APPS_SCRIPT_URL) {
+    throw new Error('Mode baca saja. Deploy Apps Script untuk mengambil file dari Google Drive.')
+  }
+
+  const response = await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'fetchDrive',
+      driveUrl,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Gagal mengambil file Google Drive (${response.status})`)
+  }
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: { files?: DriveFetchedFile[] }
+    error?: string
+  }>(response)
+
+  if (!result.success || !Array.isArray(result.data?.files)) {
+    throw new Error(result.error ?? 'Gagal mengambil file Google Drive')
+  }
+
+  if (result.data.files.length === 0) {
+    throw new Error('Tidak ada PDF atau gambar mutasi di link Google Drive tersebut')
+  }
+
+  return result.data.files.map(driveFileToBrowserFile)
+}
+
 export function computeStats(expenses: Expense[]) {
   const total = expenses.reduce((sum, item) => sum + item.nominal, 0)
 

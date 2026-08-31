@@ -47,8 +47,8 @@
   --accent-foreground: 0 0% 98%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 0 0% 98%;
-  --border: 240 5% 88%;
-  --input: 240 5% 88%;
+  --border: 240 6% 72%;
+  --input: 240 6% 68%;
   --ring: 200 100% 45%;
   --radius: 0.75rem;
   --gradient-primary: linear-gradient(135deg, hsl(220 70% 50%) 0%, hsl(200 100% 60%) 100%);
@@ -74,8 +74,8 @@
   --accent-foreground: 0 0% 98%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 0 0% 98%;
-  --border: 240 5% 20%;
-  --input: 240 5% 20%;
+  --border: 240 5% 38%;
+  --input: 240 5% 42%;
   --ring: 200 100% 60%;
   --gradient-subtle: linear-gradient(180deg, hsl(240 6% 6%) 0%, hsl(220 20% 12%) 100%);
   --shadow-glow: 0 0 60px hsl(200 100% 60% / 0.15);
@@ -98,6 +98,31 @@
     min-height: 100dvh;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: hsl(var(--primary));
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    border: 1.5px solid hsl(240 6% 62%);
+    background-color: #fff;
+    color: hsl(var(--primary));
+  }
+
+  input[type='checkbox'] {
+    border-radius: 0.25rem;
+  }
+
+  input[type='radio'] {
+    border-radius: 9999px;
+  }
+
+  .dark input[type='checkbox'],
+  .dark input[type='radio'] {
+    border-color: hsl(240 5% 55%);
+    background-color: hsl(var(--card));
   }
 }
 
@@ -131,16 +156,17 @@
   }
 
   .glass-panel {
-    @apply border border-white/15 bg-card/55 backdrop-blur-2xl;
-    @apply dark:border-white/10 dark:bg-card/35;
+    @apply border border-neutral-300 bg-card/55 backdrop-blur-2xl;
+    @apply dark:border-neutral-500 dark:bg-card/35;
     @apply rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.12)];
     @apply dark:shadow-[0_16px_48px_rgba(0,0,0,0.45)];
   }
 
   .glass-input {
-    @apply rounded-lg border border-white/15 bg-card/40 backdrop-blur-xl;
-    @apply dark:border-white/10 dark:bg-card/25;
-    @apply focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/25;
+    @apply rounded-lg border border-neutral-300 bg-white/80 backdrop-blur-xl;
+    @apply dark:border-neutral-500 dark:bg-card/40;
+    @apply focus:border-primary focus-visible:border-primary;
+    @apply focus:ring-2 focus:ring-primary/30 focus-visible:ring-2 focus-visible:ring-primary/30;
   }
 
   .glass-nav {
@@ -149,9 +175,9 @@
   }
 
   .glass-button-outline {
-    @apply border border-white/20 bg-white/5 backdrop-blur-md;
-    @apply hover:border-white/30 hover:bg-white/10;
-    @apply dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10;
+    @apply border border-neutral-300 bg-white/5 backdrop-blur-md;
+    @apply hover:border-neutral-400 hover:bg-white/10;
+    @apply dark:border-neutral-500 dark:bg-white/5 dark:hover:border-neutral-400 dark:hover:bg-white/10;
   }
 
   .glass-button-ghost {
@@ -159,7 +185,8 @@
   }
 
   .glass-button-secondary {
-    @apply border border-white/10 bg-secondary/50 backdrop-blur-md hover:bg-secondary/70;
+    @apply border border-neutral-300 bg-secondary/50 backdrop-blur-md hover:bg-secondary/70;
+    @apply dark:border-neutral-500;
   }
 
   .glass-badge {

@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
   FileText,
+  Link2,
   Loader2,
   Pencil,
   Trash2,
@@ -13,6 +14,7 @@ import { toast } from 'sonner'
 import { ImportExpenseEditDialog } from '@/components/expense/import-expense-edit-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Card,
   CardContent,
@@ -33,6 +35,12 @@ import {
   detectPlatformFromFiles,
 } from '@/lib/import/detect-platform'
 import { extractStatementFile } from '@/lib/import/file-extractor'
+import { parseDriveUrl } from '@/lib/import/drive-url'
+import {
+  clearImportDraft,
+  loadImportDraft,
+  saveImportDraft,
+} from '@/lib/import/storage'
 import { expenseDraftKey, parseStatementText } from '@/lib/import/statement-parser'
 import type {
   ImportedExpenseDraft,
@@ -40,6 +48,7 @@ import type {
   StatementPlatform,
 } from '@/lib/import/types'
 import { formatCurrency, formatDisplayDate, toLocalDateKey } from '@/lib/utils'
+import { fetchDriveFiles } from '@/services/sheets'
 import type { BatchCreateResult, Expense, ExpenseInput } from '@/types/expense'
 
 const MAX_FILES = 20
@@ -92,13 +101,40 @@ export function ImportExpensesPage({
   onSubmit,
 }: ImportExpensesPageProps) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [platform, setPlatform] = useState<StatementPlatform>('BCA')
+  const initialDraft = useRef(loadImportDraft()).current
+  const restoredSheetRef = useRef(false)
+  const [platform, setPlatform] = useState<StatementPlatform>(initialDraft?.platform ?? 'BCA')
+  const [driveUrl, setDriveUrl] = useState(initialDraft?.driveUrl ?? '')
   const [files, setFiles] = useState<File[]>([])
-  const [drafts, setDrafts] = useState<ImportedExpenseDraft[]>([])
+  const [drafts, setDrafts] = useState<ImportedExpenseDraft[]>(initialDraft?.drafts ?? [])
   const [progress, setProgress] = useState<ImportProgress | null>(null)
-  const [fileErrors, setFileErrors] = useState<string[]>([])
+  const [fileErrors, setFileErrors] = useState<string[]>(initialDraft?.fileErrors ?? [])
   const [editingDraft, setEditingDraft] = useState<ImportedExpenseDraft | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [isFetchingDrive, setIsFetchingDrive] = useState(false)
+
+  useEffect(() => {
+    if (!restoredSheetRef.current && initialDraft?.sheet && tabs.length > 0) {
+      restoredSheetRef.current = true
+      if (tabs.includes(initialDraft.sheet) && initialDraft.sheet !== activeSheet) {
+        onSheetChange(initialDraft.sheet)
+        return
+      }
+    }
+
+    if (!restoredSheetRef.current && initialDraft?.sheet && tabs.length === 0) {
+      return
+    }
+
+    restoredSheetRef.current = true
+    saveImportDraft({
+      platform,
+      sheet: activeSheet,
+      driveUrl,
+      fileErrors,
+      drafts,
+    })
+  }, [platform, activeSheet, driveUrl, fileErrors, drafts, initialDraft, onSheetChange, tabs])
 
   const existingKeys = useMemo(
     () => new Set(existingExpenses.map(sheetKey)),
@@ -149,6 +185,42 @@ export function ImportExpensesPage({
       setDrafts([])
       setFileErrors([])
       toast.info('Hasil sebelumnya dibersihkan karena platform berubah')
+    }
+  }
+
+  async function handleFetchDrive() {
+    if (!parseDriveUrl(driveUrl)) {
+      toast.error('Masukkan link folder atau file Google Drive yang valid')
+      return
+    }
+    if (!writeEnabled) {
+      toast.error('Ambil dari Drive membutuhkan Apps Script yang sudah di-deploy')
+      return
+    }
+
+    setIsFetchingDrive(true)
+    setProgress({
+      fileIndex: 0,
+      fileCount: 1,
+      fileName: 'Google Drive',
+      progress: 0.2,
+      status: 'Mengambil file dari Google Drive',
+    })
+
+    try {
+      const driveFiles = await fetchDriveFiles(driveUrl)
+      addFiles(driveFiles)
+      toast.success(`${driveFiles.length} file berhasil diambil dari Google Drive`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gagal mengambil file Google Drive'
+      toast.error(
+        /unknown action/i.test(message)
+          ? 'Apps Script belum mendukung Google Drive. Deploy ulang Code.gs terbaru dan izinkan akses Drive.'
+          : message,
+      )
+    } finally {
+      setIsFetchingDrive(false)
+      setProgress(null)
     }
   }
 
@@ -255,8 +327,11 @@ export function ImportExpensesPage({
       )
       const skippedText = result.skipped > 0 ? `, ${result.skipped} duplikat dilewati` : ''
       toast.success(`${result.created.length} pengeluaran berhasil diimpor${skippedText}`)
+      clearImportDraft()
       setDrafts([])
       setFiles([])
+      setDriveUrl('')
+      setFileErrors([])
       onBack()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gagal mengimpor data'
@@ -271,6 +346,14 @@ export function ImportExpensesPage({
   const overallProgress = progress
     ? ((progress.fileIndex + progress.progress) / progress.fileCount) * 100
     : 0
+  const isBusy = Boolean(progress) || isFetchingDrive
+
+  function clearLocalDraft() {
+    clearImportDraft()
+    setDrafts([])
+    setFileErrors([])
+    toast.success('Draft impor di perangkat ini dihapus')
+  }
 
   return (
     <>
@@ -288,7 +371,8 @@ export function ImportExpensesPage({
           <div>
             <h2 className='text-xl font-bold tracking-tight md:text-2xl'>Impor Mutasi</h2>
             <p className='mt-1 text-xs text-muted-foreground md:text-sm'>
-              Baca pengeluaran dari PDF atau gambar, lalu koreksi sebelum disimpan.
+              Unggah file atau tempel link Google Drive. Hasil review tersimpan di perangkat ini
+              sampai diimpor.
             </p>
           </div>
         </div>
@@ -304,15 +388,15 @@ export function ImportExpensesPage({
           <CardHeader className='border-b border-border/50 px-4 py-4 md:px-6'>
             <CardTitle className='text-base md:text-lg'>1. Pilih File Mutasi</CardTitle>
             <CardDescription>
-              File diproses di browser. Dokumen asli tidak dikirim ke Google Sheets. BCA bisa
-              diunggah lebih dari satu file.
+              File diproses di browser. BCA bisa lebih dari satu file, termasuk lewat folder
+              Google Drive.
             </CardDescription>
           </CardHeader>
           <CardContent className='space-y-4 p-4 md:p-6'>
             <div className='grid gap-4 sm:grid-cols-2'>
               <div className='space-y-2'>
                 <label className='text-sm font-medium'>Platform</label>
-                <Select value={platform} onValueChange={handlePlatformChange} disabled={Boolean(progress)}>
+                <Select value={platform} onValueChange={handlePlatformChange} disabled={isBusy}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -330,7 +414,7 @@ export function ImportExpensesPage({
               </div>
               <div className='space-y-2'>
                 <label className='text-sm font-medium'>Simpan ke Sheet</label>
-                <Select value={activeSheet} onValueChange={onSheetChange} disabled={Boolean(progress)}>
+                <Select value={activeSheet} onValueChange={onSheetChange} disabled={isBusy}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -355,7 +439,7 @@ export function ImportExpensesPage({
               onClick={() => inputRef.current?.click()}
               onDragEnter={(event) => {
                 event.preventDefault()
-                if (!progress) setIsDragging(true)
+                if (!isBusy) setIsDragging(true)
               }}
               onDragOver={(event) => event.preventDefault()}
               onDragLeave={(event) => {
@@ -365,9 +449,9 @@ export function ImportExpensesPage({
               onDrop={(event) => {
                 event.preventDefault()
                 setIsDragging(false)
-                if (!progress) addFiles(Array.from(event.dataTransfer.files))
+                if (!isBusy) addFiles(Array.from(event.dataTransfer.files))
               }}
-              disabled={Boolean(progress)}>
+              disabled={isBusy}>
               <span className='mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary'>
                 <Upload className='h-5 w-5' />
               </span>
@@ -390,6 +474,52 @@ export function ImportExpensesPage({
               }}
             />
 
+            <div className='flex items-center gap-3 py-1'>
+              <div className='h-px flex-1 bg-neutral-300 dark:bg-neutral-500' />
+              <span className='shrink-0 text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-300'>
+                atau
+              </span>
+              <div className='h-px flex-1 bg-neutral-300 dark:bg-neutral-500' />
+            </div>
+
+            <div className='space-y-2'>
+              <label htmlFor='drive-url' className='text-sm font-medium'>
+                Link folder atau file Google Drive
+              </label>
+              <div className='flex flex-col gap-2 sm:flex-row'>
+                <Input
+                  id='drive-url'
+                  value={driveUrl}
+                  onChange={(event) => setDriveUrl(event.target.value)}
+                  className='flex-1'
+                  placeholder='https://drive.google.com/drive/folders/...'
+                  disabled={isBusy}
+                />
+                <Button
+                  type='button'
+                  variant='outline'
+                  className='shrink-0'
+                  onClick={handleFetchDrive}
+                  disabled={isBusy || !driveUrl.trim()}>
+                  {isFetchingDrive ? (
+                    <>
+                      <Loader2 className='h-4 w-4 animate-spin' />
+                      Mengambil...
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className='h-4 w-4' />
+                      Ambil File
+                    </>
+                  )}
+                </Button>
+              </div>
+              <p className='text-[11px] text-muted-foreground'>
+                Folder untuk banyak file BCA, atau 1 file seperti mutasi Jenius. File harus dibagikan
+                “Anyone with the link”.
+              </p>
+            </div>
+
             {files.length > 0 && (
               <div className='space-y-2'>
                 {files.map((file, index) => (
@@ -411,7 +541,7 @@ export function ImportExpensesPage({
                       variant='ghost'
                       size='icon'
                       className='h-8 w-8'
-                      disabled={Boolean(progress)}
+                      disabled={isBusy}
                       onClick={() => setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
                       aria-label={`Hapus ${file.name}`}>
                       <X className='h-4 w-4' />
@@ -450,7 +580,7 @@ export function ImportExpensesPage({
             )}
 
             <div className='flex justify-end'>
-              <Button type='button' onClick={handleParse} disabled={files.length === 0 || Boolean(progress)}>
+              <Button type='button' onClick={handleParse} disabled={files.length === 0 || isBusy}>
                 {progress ? (
                   <>
                     <Loader2 className='h-4 w-4 animate-spin' />
@@ -474,8 +604,8 @@ export function ImportExpensesPage({
                 <div>
                   <CardTitle className='text-base md:text-lg'>2. Review Pengeluaran</CardTitle>
                   <CardDescription className='mt-1'>
-                    {selectedDrafts.length} dari {drafts.length} item siap diimpor. Hanya
-                    pengeluaran yang ditampilkan.
+                    {selectedDrafts.length} dari {drafts.length} item siap diimpor. Draft tersimpan
+                    di perangkat ini meski halaman di-refresh.
                   </CardDescription>
                 </div>
                 <div className='flex gap-2'>
@@ -504,6 +634,9 @@ export function ImportExpensesPage({
                     }>
                     Kosongkan
                   </Button>
+                  <Button type='button' size='sm' variant='ghost' onClick={clearLocalDraft}>
+                    Hapus Draft
+                  </Button>
                 </div>
               </div>
             </CardHeader>
@@ -521,7 +654,7 @@ export function ImportExpensesPage({
                       <div className='flex items-start gap-3'>
                         <input
                           type='checkbox'
-                          className='mt-1 h-4 w-4 accent-primary'
+                          className='mt-1 h-4 w-4 rounded border-neutral-400 accent-primary dark:border-neutral-400'
                           checked={draft.included && !duplicate}
                           disabled={duplicate}
                           onChange={(event) =>
