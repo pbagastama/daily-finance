@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { LayoutList, PieChart, Plus, CalendarPlus } from 'lucide-react';
+import { LayoutList, PieChart, Plus, CalendarPlus, FileUp } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
 import { DotPattern } from '@/components/magic-ui/dot-pattern';
 import {
@@ -12,6 +12,7 @@ import { ExpenseFormDialog } from '@/components/expense/expense-form-dialog';
 import { CreateSheetDialog } from '@/components/expense/create-sheet-dialog';
 import { DeleteExpenseDialog } from '@/components/expense/delete-expense-dialog';
 import { ExpenseList } from '@/components/expense/expense-list';
+import { ImportExpensesPage } from '@/components/expense/import-expenses-page';
 import { SheetSelector } from '@/components/expense/sheet-selector';
 import { StatsCards } from '@/components/expense/stats-cards';
 import { SummaryCharts } from '@/components/expense/summary-charts';
@@ -37,6 +38,7 @@ function FinanceDashboard() {
     useSheetTabs();
   const [activeSheet, setActiveSheet] = useState<string>(() => getDefaultSheetTab());
   const [activeTab, setActiveTab] = useState<'list' | 'summary'>('list');
+  const [activePage, setActivePage] = useState<'dashboard' | 'import'>('dashboard');
   const [filters, setFilters] = useExpenseFiltersState();
   const [formOpen, setFormOpen] = useState(false);
   const [addMonthOpen, setAddMonthOpen] = useState(false);
@@ -55,9 +57,11 @@ function FinanceDashboard() {
     refetch,
     writeEnabled,
     createExpense,
+    batchCreateExpenses,
     updateExpense,
     deleteExpense,
     isCreating,
+    isBatchCreating,
     isUpdating,
     isDeleting,
   } = useExpenses(activeSheet);
@@ -193,6 +197,20 @@ function FinanceDashboard() {
       />
 
       <main className='relative z-10 mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-4 pb-28 md:space-y-6 md:px-6 md:py-8 md:pb-8'>
+        {activePage === 'import' ? (
+          <ImportExpensesPage
+            activeSheet={activeSheet}
+            tabs={tabs}
+            categories={categories}
+            existingExpenses={expenses}
+            writeEnabled={writeEnabled}
+            isSubmitting={isBatchCreating}
+            onSheetChange={setActiveSheet}
+            onBack={() => setActivePage('dashboard')}
+            onSubmit={batchCreateExpenses}
+          />
+        ) : (
+          <>
         <div className='flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between'>
           <div className='min-w-0 space-y-1'>
             <h2 className='text-xl font-bold tracking-tight md:text-2xl'>
@@ -208,6 +226,14 @@ function FinanceDashboard() {
               value={activeSheet}
               onChange={setActiveSheet}
             />
+            <Button
+              variant='outline'
+              onClick={() => setActivePage('import')}
+              className='shrink-0 px-3 md:px-4'
+              aria-label='Impor mutasi'>
+              <FileUp className='h-4 w-4' />
+              <span className='hidden sm:inline'>Impor</span>
+            </Button>
             <Button
               variant='outline'
               onClick={openAddMonthDialog}
@@ -288,14 +314,18 @@ function FinanceDashboard() {
             </Tabs>
           </>
         )}
+          </>
+        )}
       </main>
 
-      <MobileBottomNav
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        onAdd={openCreateForm}
-        addDisabled={!writeEnabled}
-      />
+      {activePage === 'dashboard' && (
+        <MobileBottomNav
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onAdd={openCreateForm}
+          addDisabled={!writeEnabled}
+        />
+      )}
 
       <ExpenseFormDialog
         open={formOpen}

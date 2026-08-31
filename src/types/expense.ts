@@ -41,13 +41,19 @@ export interface ExpenseStats {
   byKategoriJajan: KategoriJajanSummary[]
 }
 
-export type SheetAction = 'create' | 'update' | 'delete' | 'createSheet'
+export type SheetAction = 'create' | 'update' | 'delete' | 'batchCreate' | 'createSheet'
 
 export interface SheetMutationPayload {
   action: SheetAction
   sheet: string
   rowIndex?: number
   data?: ExpenseInput
+  items?: ExpenseInput[]
   templateSheet?: string
   requestId?: string
+}
+
+export interface BatchCreateResult {
+  created: Expense[]
+  skipped: number
 }

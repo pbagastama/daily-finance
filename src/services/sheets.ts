@@ -9,7 +9,12 @@ import {
   SHEET_ID,
   sortSheetTabs,
 } from '@/lib/constants'
-import type { Expense, SheetMutationPayload } from '@/types/expense'
+import type {
+  BatchCreateResult,
+  Expense,
+  ExpenseInput,
+  SheetMutationPayload,
+} from '@/types/expense'
 import { parseSheetDate } from '@/lib/utils'
 
 interface GvizCell {
@@ -409,6 +414,52 @@ export async function mutateExpense(payload: SheetMutationPayload): Promise<Expe
   }
 
   return mapApiExpense(result.data)
+}
+
+export async function batchCreateExpenses(
+  sheet: string,
+  items: ExpenseInput[],
+): Promise<BatchCreateResult> {
+  if (!APPS_SCRIPT_URL) {
+    throw new Error('Mode baca saja. Deploy Google Apps Script dan set VITE_APPS_SCRIPT_URL untuk menulis data.')
+  }
+
+  if (items.length === 0) {
+    return { created: [], skipped: 0 }
+  }
+
+  const response = await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'batchCreate',
+      sheet,
+      requestId: crypto.randomUUID(),
+      items: items.map((item) => ({
+        ...item,
+        tanggal: item.tanggal.toISOString(),
+      })),
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Gagal mengimpor data (${response.status})`)
+  }
+
+  const result = await parseAppsScriptJson<{
+    success: boolean
+    data?: { created?: Record<string, unknown>[]; skipped?: number }
+    error?: string
+  }>(response)
+
+  if (!result.success || !result.data || !Array.isArray(result.data.created)) {
+    throw new Error(result.error ?? 'Gagal mengimpor data')
+  }
+
+  return {
+    created: result.data.created.map(mapApiExpense),
+    skipped: Number(result.data.skipped ?? 0),
+  }
 }
 
 export function computeStats(expenses: Expense[]) {

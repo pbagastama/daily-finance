@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { QUERY_KEYS, REFETCH_INTERVAL } from '@/lib/constants'
-import { computeStats, fetchExpenses, isWriteEnabled, mutateExpense } from '@/services/sheets'
+import {
+  batchCreateExpenses,
+  computeStats,
+  fetchExpenses,
+  isWriteEnabled,
+  mutateExpense,
+} from '@/services/sheets'
+import type { BatchCreateResult } from '@/types/expense'
 import type { Expense, ExpenseInput } from '@/types/expense'
 
 function runSingleFlight<T>(ref: { current: Promise<T> | null }, task: () => Promise<T>): Promise<T> {
@@ -20,6 +27,7 @@ function runSingleFlight<T>(ref: { current: Promise<T> | null }, task: () => Pro
 export function useExpenses(sheet: string) {
   const queryClient = useQueryClient()
   const createInFlightRef = useRef<Promise<Expense> | null>(null)
+  const batchCreateInFlightRef = useRef<Promise<BatchCreateResult> | null>(null)
   const deleteInFlightRef = useRef<Promise<{ rowIndex: number }> | null>(null)
 
   const query = useQuery({
@@ -60,6 +68,13 @@ export function useExpenses(sheet: string) {
     onSuccess: refreshExpenses,
   })
 
+  const batchCreateMutation = useMutation({
+    mutationFn: (items: ExpenseInput[]) =>
+      runSingleFlight(batchCreateInFlightRef, () => batchCreateExpenses(sheet, items)),
+    retry: false,
+    onSuccess: refreshExpenses,
+  })
+
   const deleteMutation = useMutation({
     mutationFn: (rowIndex: number) =>
       runSingleFlight(deleteInFlightRef, () =>
@@ -86,9 +101,11 @@ export function useExpenses(sheet: string) {
     refetch: query.refetch,
     writeEnabled: isWriteEnabled(),
     createExpense: createMutation.mutateAsync,
+    batchCreateExpenses: batchCreateMutation.mutateAsync,
     updateExpense: updateMutation.mutateAsync,
     deleteExpense: deleteMutation.mutateAsync,
     isCreating: createMutation.isPending,
+    isBatchCreating: batchCreateMutation.isPending,
     isUpdating: updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
   }

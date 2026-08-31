@@ -46,6 +46,12 @@ function doPost(e) {
       case 'create':
         result = { success: true, data: createExpense_(payload.sheet, payload.data) }
         break
+      case 'batchCreate':
+        result = {
+          success: true,
+          data: createExpensesBatch_(payload.sheet, payload.items),
+        }
+        break
       case 'update':
         result = {
           success: true,
@@ -248,6 +254,31 @@ function expenseFingerprintFromRow_(row, columns) {
   ].join('|')
 }
 
+function normalizeImportText_(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+}
+
+function importFingerprintFromData_(data) {
+  return [
+    normalizeDateValue_(new Date(data.tanggal)),
+    normalizeImportText_(data.platform),
+    normalizeImportText_(data.keterangan),
+    String(parseNominal_(data.nominal)),
+  ].join('|')
+}
+
+function importFingerprintFromRow_(row, columns) {
+  return [
+    normalizeDateValue_(row[columns.tanggal]),
+    normalizeImportText_(row[columns.platform]),
+    normalizeImportText_(row[columns.keterangan]),
+    String(parseNominal_(row[columns.nominal])),
+  ].join('|')
+}
+
 function findMatchingExpenseRow_(sheet, columns, dataStartRow, fingerprint) {
   var lastRow = sheet.getLastRow()
   if (lastRow < dataStartRow) return null
@@ -294,6 +325,60 @@ function createExpense_(sheetName, data) {
     sheet.appendRow(built.row)
     const rowIndex = sheet.getLastRow()
     return buildExpenseResponse_(sheetName, rowIndex, data, built)
+  })
+}
+
+function createExpensesBatch_(sheetName, items) {
+  if (!Array.isArray(items)) throw new Error('Daftar transaksi impor tidak valid')
+  if (items.length > 500) throw new Error('Maksimal 500 transaksi per impor')
+  if (items.length === 0) return { created: [], skipped: 0 }
+
+  return withScriptLock_(function () {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName)
+    if (!sheet) throw new Error('Sheet not found: ' + sheetName)
+
+    const columns = getColumnMap_(sheet, sheetName)
+    const dataStartRow = columns.headerRow + 1
+    const lastRow = sheet.getLastRow()
+    const fingerprints = new Set()
+
+    if (lastRow >= dataStartRow) {
+      const existingRows = sheet
+        .getRange(dataStartRow, 1, lastRow - dataStartRow + 1, columns.lastCol)
+        .getValues()
+
+      existingRows.forEach(function (row) {
+        fingerprints.add(importFingerprintFromRow_(row, columns))
+      })
+    }
+
+    const rows = []
+    const created = []
+    var skipped = 0
+
+    items.forEach(function (data) {
+      if (!data || !data.tanggal || !data.keterangan || parseNominal_(data.nominal) <= 0) {
+        throw new Error('Ada transaksi impor yang belum lengkap')
+      }
+
+      const fingerprint = importFingerprintFromData_(data)
+      if (fingerprints.has(fingerprint)) {
+        skipped++
+        return
+      }
+
+      fingerprints.add(fingerprint)
+      const built = buildRowValues_(columns, data)
+      const rowIndex = lastRow + rows.length + 1
+      rows.push(built.row)
+      created.push(buildExpenseResponse_(sheetName, rowIndex, data, built))
+    })
+
+    if (rows.length > 0) {
+      sheet.getRange(lastRow + 1, 1, rows.length, columns.lastCol).setValues(rows)
+    }
+
+    return { created: created, skipped: skipped }
   })
 }
 
